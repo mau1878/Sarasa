@@ -615,7 +615,8 @@ def _label_strip_runs(fig, a, who, color_of):
 
 def plot_returns_evolution(df, group_name, custom_title, period="YTD",
                            max_lines=20, smooth=True, frequency='D',
-                           highlight=None, mark_extremes=False, rank_strips=False, events=None):
+                           highlight=None, mark_extremes=False, rank_strips=False, events=None,
+                           output_path="returns_evolution.png", color_map=None, columns=None):
     if df.empty or len(df) < 2:
         return None
 
@@ -636,7 +637,9 @@ def plot_returns_evolution(df, group_name, custom_title, period="YTD",
 
     final_returns = returns.iloc[-1]
     hl_req = _norm_list(highlight)
-    if len(returns.columns) > max_lines:
+    if columns is not None:
+        returns = returns[[c for c in columns if c in returns.columns]]
+    elif len(returns.columns) > max_lines:
         top = list(final_returns.nlargest(max_lines // 2).index)
         bot = list(final_returns.nsmallest(max_lines // 2).index)
         selected = list(dict.fromkeys(top + bot + [t for t in hl_req if t in returns.columns]))
@@ -647,6 +650,8 @@ def plot_returns_evolution(df, group_name, custom_title, period="YTD",
 
     # Paleta de colores distinguibles
     colors = get_line_colors(len(returns.columns))
+    if color_map:
+        colors = [color_map.get(t, colors[i]) for i, t in enumerate(returns.columns)]
     color_of = {t: colors[i] for i, t in enumerate(returns.columns)}
     hl = [t for t in hl_req if t in returns.columns]
     for t in hl_req:
@@ -853,9 +858,32 @@ def plot_returns_evolution(df, group_name, custom_title, period="YTD",
     if rank_strips:
         _label_strip_runs(fig, ax_lead, lead, color_of)
         _label_strip_runs(fig, ax_last, last, color_of)
-    output_path = "returns_evolution.png"
     plt.savefig(output_path, dpi=200, bbox_inches='tight', facecolor=PAPER_COLOR)
     plt.close(fig)
+    return output_path
+
+
+def _stack_images(paths, output_path, layout="vertical", gap=40):
+    from PIL import Image
+    imgs = [Image.open(p).convert("RGB") for p in paths]
+    bg = PAPER_COLOR
+    if layout == "horizontal":
+        h = max(i.height for i in imgs)
+        W = sum(i.width for i in imgs) + gap * (len(imgs) - 1)
+        canvas = Image.new("RGB", (W, h), bg)
+        x = 0
+        for i in imgs:
+            canvas.paste(i, (x, (h - i.height) // 2))
+            x += i.width + gap
+    else:
+        w = max(i.width for i in imgs)
+        H = sum(i.height for i in imgs) + gap * (len(imgs) - 1)
+        canvas = Image.new("RGB", (w, H), bg)
+        y = 0
+        for i in imgs:
+            canvas.paste(i, ((w - i.width) // 2, y))
+            y += i.height + gap
+    canvas.save(output_path)
     return output_path
 
 
@@ -875,9 +903,12 @@ def run_returns_evolution(
         highlight=None,
         mark_extremes=False,
         rank_strips=False,
-        events=None
+        events=None,
+        compare_start_date=None,
+        compare_layout="vertical"
 ):
     now = datetime.now()
+    orig_title = custom_title
 
     if not start_date:
         period_upper = period.upper()
@@ -892,6 +923,11 @@ def run_returns_evolution(
     fetch_start = start_date
     if custom_start_date:
         fetch_start = (datetime.combine(custom_start_date, datetime.min.time()) - timedelta(days=30)).strftime("%Y-%m-%d")
+    if compare_start_date:
+        # Hay que traer datos desde la más antigua de las dos fechas
+        earliest = min(pd.to_datetime(fetch_start),
+                       pd.to_datetime(compare_start_date) - timedelta(days=30))
+        fetch_start = earliest.strftime("%Y-%m-%d")
 
     df = fetch_data(tickers, fetch_start, extended_hours=extended_hours)
 
@@ -932,6 +968,12 @@ def run_returns_evolution(
     if extended_hours:
         custom_title = f"{custom_title or group_name} · último dato con Pre/After Market"
 
+    if compare_start_date:
+        return _run_compare(df, df_for_plot, custom_start_date, compare_start_date,
+                            group_name, (orig_title or group_name) + (" (Ajustado CCL)" if ccl_adjust else ""), period, max_lines, smooth, frequency,
+                            highlight, mark_extremes, rank_strips, events,
+                            ccl_adjust, fetch_start, compare_layout)
+
     return plot_returns_evolution(
         df_for_plot,
         group_name,
@@ -945,6 +987,58 @@ def run_returns_evolution(
         rank_strips=rank_strips,
         events=events
     )
+
+
+def _run_compare(df, df_a, start_a, start_b, group_name, custom_title, period, max_lines,
+                 smooth, frequency, highlight, mark_extremes, rank_strips, events,
+                 ccl_adjust, fetch_start, layout):
+    """Dos paneles con los mismos activos y colores, rebaseados desde dos fechas distintas."""
+    ccl_ratio = fetch_ccl_proxy(fetch_start) if ccl_adjust else None
+
+    def _window(d0):
+        idx = find_closest_trading_day(df, d0)
+        if idx is None:
+            return None, None
+        w = df.loc[idx:].copy()
+        if ccl_ratio is not None:
+            w, r = w.align(ccl_ratio, axis=0, join='inner')
+            w = w.div(r, axis=0)
+        return idx, w
+
+    # Panel A: la fecha que ya definía el período / fecha personalizada
+    if start_a:
+        idx_a, win_a = _window(start_a)
+    else:
+        idx_a, win_a = df_a.index[0], df_a
+    idx_b, win_b = _window(start_b)
+    if win_a is None or win_b is None or len(win_a) < 2 or len(win_b) < 2:
+        return None
+
+    # Mismos activos en ambos paneles: los elegidos en la ventana más larga
+    first = win_a if idx_a <= idx_b else win_b
+    rets = (first.iloc[-1] / first.iloc[0] - 1) * 100
+    cols = list(first.columns)
+    hl_req = _norm_list(highlight)
+    if len(cols) > max_lines:
+        top = list(rets.nlargest(max_lines // 2).index)
+        bot = list(rets.nsmallest(max_lines // 2).index)
+        cols = list(dict.fromkeys(top + bot + [t for t in hl_req if t in first.columns]))
+
+    colors = get_line_colors(len(cols))
+    color_map = {t: colors[i] for i, t in enumerate(cols)}
+
+    base = custom_title or group_name
+    paths = []
+    for tag, idx, win in (("a", idx_a, win_a), ("b", idx_b, win_b)):
+        p = plot_returns_evolution(
+            win, group_name, f"{base} (desde {idx.date()})", period=period.upper(),
+            max_lines=max_lines, smooth=smooth, frequency=frequency, highlight=highlight,
+            mark_extremes=mark_extremes, rank_strips=rank_strips, events=events,
+            output_path=f"returns_evolution_{tag}.png", color_map=color_map, columns=cols)
+        if p is None:
+            return None
+        paths.append(p)
+    return _stack_images(paths, "returns_evolution_compare.png", layout=layout)
 
 
 # ===================== CLI =====================
@@ -968,6 +1062,10 @@ if __name__ == "__main__":
                         help='Franjas debajo: quién lideraba y quién iba último cada día')
     parser.add_argument('--events', nargs='*', default=None,
                         help="Eventos 'YYYY-MM-DD|texto' (líneas verticales con etiqueta)")
+    parser.add_argument('--compare_start', type=str, default=None,
+                        help='Segunda fecha de inicio (AAAA-MM-DD): dibuja dos paneles con la misma lista de activos')
+    parser.add_argument('--compare_layout', choices=['vertical', 'horizontal'], default='vertical')
+    parser.add_argument('--start', type=str, default=None, help='Primera fecha de inicio (AAAA-MM-DD)')
     args = parser.parse_args()
 
     is_smooth = args.smooth.lower() in ['s', 'true', '1', 'yes']
@@ -977,7 +1075,9 @@ if __name__ == "__main__":
         args.custom_title, args.max_lines, args.exclude_tickers, is_smooth, args.ccl_adjust,
         extended_hours=args.extended_hours,
         highlight=args.highlight, mark_extremes=args.mark_extremes,
-        rank_strips=args.rank_strips, events=args.events
+        rank_strips=args.rank_strips, events=args.events,
+        custom_start_date=pd.to_datetime(args.start).date() if args.start else None,
+        compare_start_date=args.compare_start, compare_layout=args.compare_layout
     )
     if path:
         print(os.path.abspath(path))

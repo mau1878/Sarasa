@@ -71,6 +71,7 @@ tool = st.sidebar.selectbox(
     "Módulo",
     [
         "Evolución de retornos",
+        "Comparación interanual",
         "Performance",
         "Drawdown",
         "Intradía",
@@ -474,6 +475,24 @@ if tool == "Evolución de retornos":
             max_value=datetime.now().date()
         )
     
+    compare_on = st.checkbox(
+        "Comparar con una segunda fecha de inicio", value=False,
+        help="Dibuja dos paneles con los mismos activos y colores, cada uno rebaseado a 0 en su propia fecha de inicio."
+    )
+    compare_start_date = None
+    compare_layout = "vertical"
+    if compare_on:
+        compare_start_date = st.date_input(
+            "Segunda fecha de inicio",
+            value=datetime.now() - timedelta(days=90),
+            min_value=datetime(1900, 1, 1).date(),
+            max_value=datetime.now().date(),
+            key="compare_start"
+        )
+        compare_layout = "horizontal" if st.radio(
+            "Disposición", ["Uno arriba del otro", "Lado a lado"], horizontal=True
+        ) == "Lado a lado" else "vertical"
+
     frequency_option = st.selectbox(
         "Frecuencia de retornos",
         ["Diaria", "Semanal", "Mensual"],
@@ -549,6 +568,8 @@ if tool == "Evolución de retornos":
                 mark_extremes=mark_extremes,
                 rank_strips=rank_strips,
                 events=[l.strip() for l in events_str.splitlines() if l.strip()] or None,
+                compare_start_date=compare_start_date,
+                compare_layout=compare_layout,
             )
             if path:
                 show_chart(path)
@@ -760,6 +781,37 @@ elif tool == "Top ruedas":
 
 # ---- Performance ----
 # ---- Performance ----
+elif tool == "Comparación interanual":
+    from seasonal_plot import run_seasonal
+    st.caption("El mismo activo, un año por línea: cada año arranca en 0 en la misma fecha del calendario.")
+    sc_ratio = st.radio("Instrumento", ["Un solo ticker", "Ratio entre dos tickers (A/B)"], horizontal=True).startswith("Ratio")
+    sc_t2, sc_factor = None, 1.0
+    if sc_ratio:
+        c1, c2, c3 = st.columns([2, 2, 1])
+        sc_t1 = c1.text_input("Ticker A (numerador)", "YPFD.BA", key="sc_t1")
+        sc_t2 = c2.text_input("Ticker B (denominador)", "YPF", key="sc_t2")
+        sc_factor = c3.number_input("Multiplicador", min_value=0.0001, value=1.0, step=1.0, format="%.4f", key="sc_f")
+    else:
+        sc_t1 = st.text_input("Ticker", "SPY", key="sc_t1")
+    c1, c2, c3 = st.columns(3)
+    sc_start = c1.text_input("Desde (DD/MM)", "01/01", help="Fecha del calendario en que arranca cada año, p. ej. 01/01 o 01/09.")
+    sc_end = c2.text_input("Hasta (DD/MM)", "31/12", help="Si es anterior al inicio, la ventana cruza el fin de año (01/09 a 31/03).")
+    sc_n = c3.number_input("Cantidad de años", min_value=2, max_value=30, value=5, step=1)
+    sc_years_str = st.text_input("Años específicos (opcional, separados por coma)", "",
+                                 help="Si completás esto, se ignora la cantidad de años. Ej.: 2018, 2020, 2022, 2026")
+    sc_mean = st.checkbox("Mostrar promedio de los años completos", True)
+    if st.button("Generar gráfico", key="sc_go"):
+        try:
+            yrs = [int(x) for x in sc_years_str.replace(";", ",").split(",") if x.strip()] or None
+            p = run_seasonal(sc_t1, sc_start, sc_end, int(sc_n),
+                             ticker2=sc_t2, factor=sc_factor, show_mean=sc_mean, years=yrs)
+        except ValueError:
+            p = None
+            st.warning("Revisá el formato de las fechas (DD/MM) y de los años.")
+        if p:
+            show_chart(p)
+        else:
+            st.warning("No se pudo generar el gráfico (¿ticker sin datos en esas fechas?).")
 elif tool == "Performance":
     QUICK_PAIR_OPTIONS = ["YTD vs MTD", "YTD vs WTD", "MTD vs WTD", "1Y vs YTD", "2Y vs 1Y", "5Y vs 1Y"]
     groups = load_ticker_groups()
