@@ -52,13 +52,15 @@ def seasonal_windows(series, start_md, end_md, years):
         d0 = pd.Timestamp(_safe_date(y, sm, sd))
         d1 = pd.Timestamp(_safe_date(y + (1 if crosses else 0), em, ed))
         s = series.loc[:d1].dropna()
-        before = s.loc[:d0]
+        # Base = último cierre ANTERIOR a la fecha de inicio (p. ej. el cierre del 31/12 para un 1/1), de modo
+        # que el primer día de la ventana ya cuenta en el retorno.
+        before = s.loc[:d0 - pd.Timedelta(days=1)]
         if before.empty or (d0 - before.index[-1]).days > 7:
             continue                                   # el activo todavía no cotizaba en esa fecha
         w = s.loc[before.index[-1]:]
         if len(w) < 2:
             continue
-        x = (w.index - d0).days.values.astype(float)
+        x = np.maximum((w.index - d0).days.values.astype(float), 0.0)   # la base se dibuja en x = 0
         out[y] = (x, ((w / w.iloc[0]) - 1).values * 100)
     return out
 
