@@ -95,6 +95,7 @@ def _fetch_ticker_data(ticker, start_date, end_date, source):
 OPCIONES_DEFAULT = {
     'grid': True,               # grid sutil (mayor + menor en log)
     'etiquetas_finales': True,  # último valor ajustado / nominal al final de las líneas
+    'etiquetas_iniciales': True,  # valor inicial ajustado / nominal al comienzo de las líneas
     'etiqueta_promedio': True,  # texto sobre la línea punteada del promedio
     'cagr': True,               # recuadro con CAGR real/nominal y distancia al máximo
     'ath': True,                # marcador en el máximo real
@@ -308,6 +309,8 @@ def graficar_activos_ajustados(
                 resumen_cagr.append((display_name, _cagr(adj_s), _cagr(nom_s), adj_s.iloc[-1] / adj_s.max() - 1))
                 if not is_percentage_mode:
                     puntos_finales.append(dict(x=adj_s.index[-1], y_adj=adj_s.iloc[-1],
+                                               x0=adj_s.index[0], y_adj0=adj_s.iloc[0],
+                                               y_nom0=nom_s.iloc[0] if len(nom_s) else None,
                                                y_nom=nom_s.iloc[-1] if len(nom_s) else None, color=color))
                     if op['ath']:
                         ax_mpl.plot([max_dt], [adj_s.max()], marker='o', markersize=5, markerfacecolor='none',
@@ -351,11 +354,27 @@ def graficar_activos_ajustados(
     # ---- Extras del PNG matplotlib ----
     if op['ath'] and puntos_finales:
         ax_mpl.margins(y=0.10)  # aire arriba para la etiqueta del máximo
-    if op['etiquetas_finales'] and puntos_finales:
+    if (op['etiquetas_finales'] or op['etiquetas_iniciales']) and puntos_finales:
         xmin, xmax = ax_mpl.get_xlim()
-        ax_mpl.set_xlim(xmin, xmax + (xmax - xmin) * 0.12)  # aire a la derecha para las etiquetas
+        span = xmax - xmin
+        nuevo_min = xmin - span * 0.11 if op['etiquetas_iniciales'] else xmin  # aire a la izquierda
+        nuevo_max = xmax + span * 0.12 if op['etiquetas_finales'] else xmax    # aire a la derecha
+        ax_mpl.set_xlim(nuevo_min, nuevo_max)
         limite_x = mdates.date2num(ultima_fecha)
-        ax_mpl.set_xticks([t for t in ax_mpl.get_xticks() if xmin <= t <= limite_x])  # sin fechas futuras vacías
+        ax_mpl.set_xticks([t for t in ax_mpl.get_xticks() if xmin <= t <= limite_x])  # sin fechas fuera de rango
+
+    if op['etiquetas_iniciales']:
+        for pt in puntos_finales:
+            ax_mpl.plot([pt['x0']], [pt['y_adj0']], marker='o', markersize=4, color=pt['color'], linestyle='none', zorder=5)
+            ax_mpl.annotate(f"{_fmt_precio(pt['y_adj0'])} aj.", xy=(pt['x0'], pt['y_adj0']),
+                            xytext=(-7, 6), textcoords='offset points',
+                            ha='right', va='center', fontsize=8, fontweight='bold', color=pt['color'])
+            if show_nominal_ghost and pt['y_nom0'] is not None and abs(pt['y_nom0'] / pt['y_adj0'] - 1) > 0.005:
+                ax_mpl.annotate(f"{_fmt_precio(pt['y_nom0'])} nom.", xy=(pt['x0'], pt['y_nom0']),
+                                xytext=(-7, -6), textcoords='offset points',
+                                ha='right', va='center', fontsize=7, color=pt['color'], alpha=0.75)
+
+    if op['etiquetas_finales']:
         for pt in puntos_finales:
             ax_mpl.plot([pt['x']], [pt['y_adj']], marker='o', markersize=4, color=pt['color'], linestyle='none', zorder=5)
             arriba = pt['y_nom'] is None or pt['y_adj'] >= pt['y_nom']
