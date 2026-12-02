@@ -131,6 +131,7 @@ if tool in _HERRAMIENTAS_CON_CONTROLES_GLOBALES:
     OPCIONES_PNG = {
         'grid': st.sidebar.checkbox("Grid sutil", True, key="png_grid"),
         'etiquetas_finales': st.sidebar.checkbox("Último valor ajustado/nominal al final de la línea", True, key="png_etiquetas_finales"),
+        'etiquetas_iniciales': st.sidebar.checkbox("Valor inicial ajustado/nominal al comienzo de la línea", True, key="png_etiquetas_iniciales"),
         'etiqueta_promedio': st.sidebar.checkbox("Etiqueta en la línea del promedio", True, key="png_etiqueta_promedio"),
         'ath': st.sidebar.checkbox("Marcar el máximo real", True, key="png_ath"),
         'cagr': st.sidebar.checkbox("Recuadro con CAGR y distancia al máximo", True, key="png_cagr"),
