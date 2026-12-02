@@ -122,6 +122,11 @@ if tool in _HERRAMIENTAS_CON_CONTROLES_GLOBALES:
     )
     COLORS = PALETAS_DISPONIBLES[_paleta_sel]
 
+    DATA_LINE_WIDTH = st.sidebar.slider(
+        "Grosor de la línea de datos (precio/variación)",
+        min_value=0.5, max_value=5.0, value=1.5, step=0.5, key="data_line_width",
+    )
+
     st.sidebar.subheader("Cargar datos personalizados desde CSV")
     _uploaded_files = st.sidebar.file_uploader(
         "Subir archivos CSV (deben tener columnas 'Date' y 'Close')",
@@ -446,11 +451,12 @@ plot_style = {
 }
 
 
-def build_inflation_adjusted_figure(ticker: str, start_year: int | None, source: str = "yfinance"):
+def build_inflation_adjusted_figure(ticker: str, start_year: int | None, source: str = "yfinance",
+                                    line_width: float = 1.12):
     df = compute_inflation_adjusted_df(ticker, start_year, source)
     if df is None or df.empty:
         return None
-    return build_plotly_figure(df, ticker)
+    return build_plotly_figure(df, ticker, line_width)
 from returns_evolution_plot import run_intraday_evolution
 # ---- Evolución de retornos ----
 # ---- Evolución de retornos ----
@@ -1220,12 +1226,17 @@ elif tool == "Precio ajustado por inflación":
         value=2000,
     )
     source = st.selectbox("Fuente de datos", FUENTES_DATOS, index=0)
+    line_width_infl = st.slider(
+        "Grosor de la línea principal", min_value=0.5, max_value=5.0, value=1.5, step=0.5,
+        key="data_line_width_infl",
+    )
 
     if st.button("Generar gráfico"):
         fig = build_inflation_adjusted_figure(
             ticker.strip().upper(),
             int(start_year) if start_year else None,
             source=source,
+            line_width=line_width_infl,
         )
         if fig is None:
             st.warning("No se pudo generar el gráfico (datos insuficientes o CPI vacío).")
@@ -1236,6 +1247,7 @@ elif tool == "Precio ajustado por inflación":
             ticker.strip().upper(),
             start_year=int(start_year) if start_year else None,
             source=source,
+            line_width=line_width_infl,
         )
         if path_lineal and path_log:
             st.markdown("**Versión Matplotlib (más liviana para celular):**")
@@ -1502,6 +1514,7 @@ elif tool == "Ajustadora de Acciones por Inflación (Argentina)":
                 is_percentage_mode=is_percentage_mode, show_percentage_from_recent=show_percentage_from_recent,
                 use_log_scale=use_log_scale_arg, show_nominal_ghost=show_nominal_ghost_arg,
                 siempre_ajustar=False, force_inflation=force_inflation_arg, plot_end_date=plot_end_date,
+                line_width=DATA_LINE_WIDTH,
             )
             for err in errors:
                 st.error(err)
@@ -1554,6 +1567,7 @@ elif tool == "Ajustadora de Acciones por Inflación (EEUU)":
                 is_percentage_mode=is_percentage_mode_us, show_percentage_from_recent=show_percentage_from_recent_us,
                 use_log_scale=use_log_scale_us, show_nominal_ghost=show_nominal_ghost_us,
                 siempre_ajustar=True, plot_end_date=plot_end_date_us,
+                line_width=DATA_LINE_WIDTH,
             )
             for err in errors:
                 st.error(err)
