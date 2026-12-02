@@ -100,9 +100,13 @@ def _finalizar_grafico_mpl(fig, ax, titulo, ylabel_txt, is_percentage, use_log_s
     if is_percentage:
         ax.yaxis.set_major_formatter(mticker.PercentFormatter())
     else:
-        ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f'{x:,.2f}'))
         if use_log_scale:
+            # set_yscale reemplaza los formatters, así que va ANTES de asignar el nuestro
             ax.set_yscale('log')
+            ax.yaxis.set_minor_formatter(mticker.NullFormatter())
+        ax.yaxis.set_major_formatter(
+            mticker.FuncFormatter(lambda x, _: f'{x:,.0f}' if abs(x) >= 100 else f'{x:,.2f}')
+        )
     ax.text(0.5, 0.5, "MTaurus - X: mtaurus_ok", transform=ax.transAxes,
             fontsize=24, color='white', alpha=0.12, ha='center', va='center')
     fig.tight_layout()
@@ -118,7 +122,7 @@ def _finalizar_grafico_mpl(fig, ax, titulo, ylabel_txt, is_percentage, use_log_s
 def graficar_activos_ajustados(
     tickers_input, sma_period, plot_start_date, daily_cpi_serie, source, moneda, colors,
     is_percentage_mode, show_percentage_from_recent, use_log_scale, show_nominal_ghost,
-    siempre_ajustar=False, force_inflation=False, plot_end_date=None,
+    siempre_ajustar=False, force_inflation=False, plot_end_date=None, line_width=1.5,
 ):
     """
     Descarga, ajusta por inflación y grafica (Plotly + Matplotlib/Seaborn) una
@@ -178,12 +182,12 @@ def graficar_activos_ajustados(
 
                 fig.add_trace(go.Scatter(
                     x=stock_data.index, y=pct, mode='lines', name=f'{display_name} (Ajustado, %)',
-                    line=dict(color=color, width=1.5),
+                    line=dict(color=color, width=line_width),
                     hovertemplate='Fecha: %{x|%Y-%m-%d}<br>Variación: %{y:.2f}%<extra></extra>'
                 ))
                 fig.add_shape(type="line", x0=stock_data.index.min(), x1=stock_data.index.max(),
                               y0=0, y1=0, line=dict(color="rgba(255,0,0,0.5)", width=1, dash="dash"))
-                ax_mpl.plot(stock_data.index, pct, color=color, linewidth=1.5, label=f'{display_name} (Ajustado, %)')
+                ax_mpl.plot(stock_data.index, pct, color=color, linewidth=line_width, label=f'{display_name} (Ajustado, %)')
                 ax_mpl.axhline(0, color='red', linewidth=1, linestyle='--', alpha=0.5)
 
                 if show_nominal_ghost:
@@ -202,7 +206,7 @@ def graficar_activos_ajustados(
             else:
                 fig.add_trace(go.Scatter(
                     x=stock_data.index, y=stock_data['Inflation_Adjusted_Close'], mode='lines',
-                    name=f'{display_name} (Ajustado por Inflación)', line=dict(color=color, width=1.5),
+                    name=f'{display_name} (Ajustado por Inflación)', line=dict(color=color, width=line_width),
                     hovertemplate=f'Fecha: %{{x|%Y-%m-%d}}<br>Precio: %{{y:.2f}} {moneda}<extra></extra>'
                 ))
                 avg_price = stock_data['Inflation_Adjusted_Close'].mean()
@@ -212,7 +216,7 @@ def graficar_activos_ajustados(
                     hovertemplate=f'Fecha: %{{x|%Y-%m-%d}}<br>Promedio: %{{y:.2f}} {moneda}<extra></extra>'
                 ))
                 ax_mpl.plot(stock_data.index, stock_data['Inflation_Adjusted_Close'], color=color,
-                            linewidth=1.5, label=f'{display_name} (Ajustado por Inflación)')
+                            linewidth=line_width, label=f'{display_name} (Ajustado por Inflación)')
                 ax_mpl.axhline(avg_price, color=color, linewidth=0.8, linestyle=':', alpha=0.8)
 
                 if show_nominal_ghost:
