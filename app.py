@@ -127,6 +127,17 @@ if tool in _HERRAMIENTAS_CON_CONTROLES_GLOBALES:
         min_value=0.5, max_value=5.0, value=1.5, step=0.5, key="data_line_width",
     )
 
+    st.sidebar.subheader("Extras del gráfico Matplotlib (PNG)")
+    OPCIONES_PNG = {
+        'grid': st.sidebar.checkbox("Grid sutil", True, key="png_grid"),
+        'etiquetas_finales': st.sidebar.checkbox("Último valor ajustado/nominal al final de la línea", True, key="png_etiquetas_finales"),
+        'etiqueta_promedio': st.sidebar.checkbox("Etiqueta en la línea del promedio", True, key="png_etiqueta_promedio"),
+        'ath': st.sidebar.checkbox("Marcar el máximo real", True, key="png_ath"),
+        'cagr': st.sidebar.checkbox("Recuadro con CAGR y distancia al máximo", True, key="png_cagr"),
+        'recesiones': st.sidebar.checkbox("Sombrear recesiones NBER (solo EEUU/USD)", False, key="png_recesiones"),
+        'pie': st.sidebar.checkbox("Pie con base del ajuste, último dato y fuente", True, key="png_pie"),
+    }
+
     st.sidebar.subheader("Cargar datos personalizados desde CSV")
     _uploaded_files = st.sidebar.file_uploader(
         "Subir archivos CSV (deben tener columnas 'Date' y 'Close')",
@@ -1514,7 +1525,7 @@ elif tool == "Ajustadora de Acciones por Inflación (Argentina)":
                 is_percentage_mode=is_percentage_mode, show_percentage_from_recent=show_percentage_from_recent,
                 use_log_scale=use_log_scale_arg, show_nominal_ghost=show_nominal_ghost_arg,
                 siempre_ajustar=False, force_inflation=force_inflation_arg, plot_end_date=plot_end_date,
-                line_width=DATA_LINE_WIDTH,
+                line_width=DATA_LINE_WIDTH, opciones=OPCIONES_PNG,
             )
             for err in errors:
                 st.error(err)
@@ -1567,7 +1578,7 @@ elif tool == "Ajustadora de Acciones por Inflación (EEUU)":
                 is_percentage_mode=is_percentage_mode_us, show_percentage_from_recent=show_percentage_from_recent_us,
                 use_log_scale=use_log_scale_us, show_nominal_ghost=show_nominal_ghost_us,
                 siempre_ajustar=True, plot_end_date=plot_end_date_us,
-                line_width=DATA_LINE_WIDTH,
+                line_width=DATA_LINE_WIDTH, opciones=OPCIONES_PNG,
             )
             for err in errors:
                 st.error(err)
