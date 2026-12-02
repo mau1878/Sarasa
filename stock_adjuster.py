@@ -91,7 +91,41 @@ def _fetch_ticker_data(ticker, start_date, end_date, source):
 
 # ===================== Ajustadora multi-ticker (Plotly + Matplotlib) =====================
 
-def _finalizar_grafico_mpl(fig, ax, titulo, ylabel_txt, is_percentage, use_log_scale):
+# Extras del PNG de matplotlib (se activan desde el sidebar en app.py).
+OPCIONES_DEFAULT = {
+    'grid': True,               # grid sutil (mayor + menor en log)
+    'etiquetas_finales': True,  # último valor ajustado / nominal al final de las líneas
+    'etiqueta_promedio': True,  # texto sobre la línea punteada del promedio
+    'cagr': True,               # recuadro con CAGR real/nominal y distancia al máximo
+    'ath': True,                # marcador en el máximo real
+    'recesiones': False,        # sombreado de recesiones NBER (solo EEUU / USD)
+    'pie': True,                # pie con base del ajuste, último dato y fuente
+}
+
+# Recesiones NBER (pico -> piso) desde 1980.
+RECESIONES_NBER = [
+    ('1980-01-01', '1980-07-31'), ('1981-07-01', '1982-11-30'), ('1990-07-01', '1991-03-31'),
+    ('2001-03-01', '2001-11-30'), ('2007-12-01', '2009-06-30'), ('2020-02-01', '2020-04-30'),
+]
+
+
+def _fmt_precio(v):
+    return f'{v:,.0f}' if abs(v) >= 100 else f'{v:,.2f}'
+
+
+def _cagr(serie):
+    """CAGR de una serie de precios; None si el período es < 1 año o hay datos inválidos."""
+    serie = serie.dropna()
+    if len(serie) < 2 or serie.iloc[0] <= 0 or serie.iloc[-1] <= 0:
+        return None
+    years = (serie.index[-1] - serie.index[0]).days / 365.25
+    if years < 1:
+        return None
+    return (serie.iloc[-1] / serie.iloc[0]) ** (1 / years) - 1
+
+
+def _finalizar_grafico_mpl(fig, ax, titulo, ylabel_txt, is_percentage, use_log_scale,
+                           grid=True, nota_pie=None):
     ax.set_title(titulo, fontsize=15, color='white', pad=12)
     ax.set_xlabel('Fecha', fontsize=11)
     ax.set_ylabel(ylabel_txt, fontsize=11)
@@ -103,10 +137,27 @@ def _finalizar_grafico_mpl(fig, ax, titulo, ylabel_txt, is_percentage, use_log_s
         if use_log_scale:
             # set_yscale reemplaza los formatters, así que va ANTES de asignar el nuestro
             ax.set_yscale('log')
-            ax.yaxis.set_minor_formatter(mticker.NullFormatter())
+            lo, hi = ax.get_ylim()
+            if lo > 0 and hi / lo < 100:  # menos de 2 décadas: etiquetar 2x y 5x para no quedar con 1 solo tick
+                def _fmt_menor(x, _):
+                    if x <= 0:
+                        return ''
+                    d = round(x / 10 ** np.floor(np.log10(x)))
+                    return _fmt_precio(x) if d in (2, 5) else ''
+                ax.yaxis.set_minor_formatter(mticker.FuncFormatter(_fmt_menor))
+            else:
+                ax.yaxis.set_minor_formatter(mticker.NullFormatter())
         ax.yaxis.set_major_formatter(
             mticker.FuncFormatter(lambda x, _: f'{x:,.0f}' if abs(x) >= 100 else f'{x:,.2f}')
         )
+    if grid:
+        ax.set_axisbelow(True)
+        ax.grid(True, which='major', axis='y', color='white', alpha=0.14, linewidth=0.6)
+        ax.grid(True, which='major', axis='x', color='white', alpha=0.07, linewidth=0.6)
+        if use_log_scale and not is_percentage:
+            ax.grid(True, which='minor', axis='y', color='white', alpha=0.06, linewidth=0.4)
+    else:
+        ax.grid(False)
     ax.text(0.5, 0.5, "MTaurus - X: mtaurus_ok", transform=ax.transAxes,
             fontsize=24, color='white', alpha=0.12, ha='center', va='center')
     fig.tight_layout()
@@ -115,14 +166,17 @@ def _finalizar_grafico_mpl(fig, ax, titulo, ylabel_txt, is_percentage, use_log_s
         ncols = min(len(labels), 3)
         filas_leyenda = -(-len(labels) // ncols)
         espacio_inferior = 0.22 + 0.06 * filas_leyenda
-        fig.subplots_adjust(bottom=espacio_inferior)
+        fig.subplots_adjust(bottom=espacio_inferior + (0.05 if nota_pie else 0))
         ax.legend(loc='upper center', bbox_to_anchor=(0.5, -espacio_inferior * 1.35), ncol=ncols, fontsize=8)
+    if nota_pie:
+        fig.text(0.5, 0.008, nota_pie, ha='center', va='bottom', fontsize=7, color='#b0b0b0', alpha=0.9)
 
 
 def graficar_activos_ajustados(
     tickers_input, sma_period, plot_start_date, daily_cpi_serie, source, moneda, colors,
     is_percentage_mode, show_percentage_from_recent, use_log_scale, show_nominal_ghost,
     siempre_ajustar=False, force_inflation=False, plot_end_date=None, line_width=1.5,
+    opciones=None,
 ):
     """
     Descarga, ajusta por inflación y grafica (Plotly + Matplotlib/Seaborn) una
@@ -130,6 +184,10 @@ def graficar_activos_ajustados(
     stock_data_dict_nominal, stock_data_dict_adjusted, ticker_var_map).
     """
     tickers = [t.strip().upper() for t in tickers_input.split(',') if t.strip()]
+    op = {**OPCIONES_DEFAULT, **(opciones or {})}
+    puntos_finales, resumen_cagr = [], []
+    ultima_fecha = None
+    fecha_min = None
     fig = go.Figure()
     fig_mpl, ax_mpl = plt.subplots(figsize=(11, 5.5))
 
@@ -218,6 +276,11 @@ def graficar_activos_ajustados(
                 ax_mpl.plot(stock_data.index, stock_data['Inflation_Adjusted_Close'], color=color,
                             linewidth=line_width, label=f'{display_name} (Ajustado por Inflación)')
                 ax_mpl.axhline(avg_price, color=color, linewidth=0.8, linestyle=':', alpha=0.8)
+                if op['etiqueta_promedio']:
+                    ax_mpl.annotate(f'Promedio {display_name}: {_fmt_precio(avg_price)}',
+                                    xy=(0.01, avg_price), xycoords=('axes fraction', 'data'),
+                                    xytext=(0, 3), textcoords='offset points', va='bottom', ha='left',
+                                    fontsize=7, color=color, alpha=0.9)
 
                 if show_nominal_ghost:
                     fig.add_trace(go.Scatter(
@@ -235,6 +298,23 @@ def graficar_activos_ajustados(
                     line=dict(color='orange', width=1),
                     hovertemplate=f'Fecha: %{{x|%Y-%m-%d}}<br>SMA: %{{y:.2f}} {moneda}<extra></extra>'
                 ))
+
+            adj_s = stock_data['Inflation_Adjusted_Close'].dropna()
+            nom_s = stock_data['Close'].dropna()
+            if len(adj_s) > 0:
+                ultima_fecha = adj_s.index[-1] if ultima_fecha is None else max(ultima_fecha, adj_s.index[-1])
+                fecha_min = adj_s.index[0] if fecha_min is None else min(fecha_min, adj_s.index[0])
+                max_dt = adj_s.idxmax()
+                resumen_cagr.append((display_name, _cagr(adj_s), _cagr(nom_s), adj_s.iloc[-1] / adj_s.max() - 1))
+                if not is_percentage_mode:
+                    puntos_finales.append(dict(x=adj_s.index[-1], y_adj=adj_s.iloc[-1],
+                                               y_nom=nom_s.iloc[-1] if len(nom_s) else None, color=color))
+                    if op['ath']:
+                        ax_mpl.plot([max_dt], [adj_s.max()], marker='o', markersize=5, markerfacecolor='none',
+                                    markeredgecolor=color, linestyle='none', zorder=5)
+                        ax_mpl.annotate(f'Máx. real {_fmt_precio(adj_s.max())}', xy=(max_dt, adj_s.max()),
+                                        xytext=(0, 8), textcoords='offset points', ha='center', va='bottom',
+                                        fontsize=7, color=color, alpha=0.9)
 
             for split in st.session_state.get("custom_splits", []):
                 if split["ticker"] == ticker:
@@ -268,7 +348,57 @@ def graficar_activos_ajustados(
     fig.update_yaxes(type='log' if use_log_scale else 'linear', tickformat=',.2f',
                       ticksuffix='' if not is_percentage_mode else '%')
 
-    _finalizar_grafico_mpl(fig_mpl, ax_mpl, titulo, ylabel, is_percentage_mode, use_log_scale)
+    # ---- Extras del PNG matplotlib ----
+    if op['ath'] and puntos_finales:
+        ax_mpl.margins(y=0.10)  # aire arriba para la etiqueta del máximo
+    if op['etiquetas_finales'] and puntos_finales:
+        xmin, xmax = ax_mpl.get_xlim()
+        ax_mpl.set_xlim(xmin, xmax + (xmax - xmin) * 0.12)  # aire a la derecha para las etiquetas
+        limite_x = mdates.date2num(ultima_fecha)
+        ax_mpl.set_xticks([t for t in ax_mpl.get_xticks() if xmin <= t <= limite_x])  # sin fechas futuras vacías
+        for pt in puntos_finales:
+            ax_mpl.plot([pt['x']], [pt['y_adj']], marker='o', markersize=4, color=pt['color'], linestyle='none', zorder=5)
+            arriba = pt['y_nom'] is None or pt['y_adj'] >= pt['y_nom']
+            ax_mpl.annotate(f"{_fmt_precio(pt['y_adj'])} aj.", xy=(pt['x'], pt['y_adj']),
+                            xytext=(7, 6 if arriba else -6), textcoords='offset points',
+                            ha='left', va='center', fontsize=8, fontweight='bold', color=pt['color'])
+            if show_nominal_ghost and pt['y_nom'] is not None and abs(pt['y_nom'] / pt['y_adj'] - 1) > 0.005:
+                ax_mpl.annotate(f"{_fmt_precio(pt['y_nom'])} nom.", xy=(pt['x'], pt['y_nom']),
+                                xytext=(7, -6 if arriba else 6), textcoords='offset points',
+                                ha='left', va='center', fontsize=7, color=pt['color'], alpha=0.75)
+
+    if op['cagr'] and resumen_cagr:
+        lineas = []
+        for nombre, c_real, c_nom, dd in resumen_cagr[:3]:
+            partes = []
+            if c_real is not None:
+                partes.append(f'CAGR real {c_real:+.1%}')
+                if c_nom is not None and abs(c_nom - c_real) > 1e-9:
+                    partes.append(f'nom. {c_nom:+.1%}')
+            partes.append(f'vs máx. real {dd:+.0%}')
+            lineas.append(f'{nombre}: ' + ' | '.join(partes))
+        ax_mpl.text(0.99, 0.03, '\n'.join(lineas), transform=ax_mpl.transAxes, ha='right', va='bottom',
+                    fontsize=7.5, color='white', alpha=0.9, linespacing=1.4,
+                    bbox=dict(boxstyle='round,pad=0.4', facecolor='#1e1e1e', edgecolor='white', alpha=0.75, linewidth=0.5))
+
+    if op['recesiones'] and moneda == 'USD' and fecha_min is not None and ultima_fecha is not None:
+        primera = True
+        for ini, fin in RECESIONES_NBER:
+            ini_dt, fin_dt = pd.Timestamp(ini), pd.Timestamp(fin)
+            if fin_dt < fecha_min or ini_dt > ultima_fecha:
+                continue
+            ax_mpl.axvspan(ini_dt, fin_dt, color='white', alpha=0.08, linewidth=0,
+                           label='Recesiones (NBER)' if primera else None)
+            primera = False
+
+    nota_pie = None
+    if op['pie'] and ultima_fecha is not None:
+        nota_pie = (f"Precios ajustados por inflación, en {moneda} de {ultima_fecha:%b %Y}  |  "
+                    f"Último dato: {ultima_fecha:%Y-%m-%d}  |  Fuente: {source}"
+                    + ("  |  Línea punteada 'Nominal': precio sin ajustar" if show_nominal_ghost and not is_percentage_mode else ""))
+
+    _finalizar_grafico_mpl(fig_mpl, ax_mpl, titulo, ylabel, is_percentage_mode, use_log_scale,
+                           grid=op['grid'], nota_pie=nota_pie)
 
     return fig, fig_mpl, stock_data_dict_nominal, stock_data_dict_adjusted, ticker_var_map, errors
 
