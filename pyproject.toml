@@ -1,0 +1,23 @@
+# Solo para Vercel (Flask). Streamlit Share sigue usando requirements.txt, que tiene prioridad allá.
+[project]
+name = "sarasa-flask"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "flask",
+    "yfinance",
+    "pandas",
+    "numpy",
+    "matplotlib",
+    "seaborn",
+    "scipy",
+    "adjustText",
+    "plotly",
+    "python-dotenv",
+    "pytz",
+    "Pillow",
+    "requests",
+]
+
+[tool.vercel]
+entrypoint = "flask_app:app"

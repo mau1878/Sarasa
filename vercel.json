@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "flask_app.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{.streamlit/**,static/**,output/**,**/__pycache__/**}"
+    }
+  }
+}
