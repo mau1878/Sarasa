@@ -99,6 +99,29 @@ def _instalar_figsize_formato():
     _fig, _sub = plt.figure, plt.subplots
     plt.figure = lambda *a, **kw: _fig(*a, **_ajustar(kw))
     plt.subplots = lambda *a, **kw: _sub(*a, **_ajustar(kw))
+
+    # savefig(bbox_inches='tight') recorta el borde sobrante y cambia la proporción final. Antes de guardar se
+    # mide el recorte y se corrige el alto de la figura (hasta 4 iteraciones) para que el PNG salga con la
+    # proporción pedida y el encuadre final casi no tenga que agregar fondo.
+    from matplotlib.figure import Figure
+    _save = Figure.savefig
+
+    def _savefig(self, *a, **kw):
+        r = _ratio_formato()
+        if r and kw.get("bbox_inches") == "tight":
+            try:
+                for _ in range(4):
+                    bb = self.get_tightbbox(self.canvas.get_renderer())
+                    falta = r * bb.width - bb.height          # pulgadas de alto que faltan (o sobran)
+                    if abs(falta) < 0.01 * bb.height:
+                        break
+                    w, h = self.get_size_inches()
+                    self.set_size_inches(w, max(1.0, h + falta))
+            except Exception:
+                pass   # si algo falla, se guarda igual y el encuadre final rellena
+        return _save(self, *a, **kw)
+
+    Figure.savefig = _savefig
     plt._mt_formato = True
 
 
