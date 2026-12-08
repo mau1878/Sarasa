@@ -47,7 +47,71 @@ mtaurus_style.inject_streamlit_font(st)  # carga la tipografía en el navegador 
 import hashlib, shutil, glob
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
+# Formatos para redes: se encuadra el PNG original en el lienzo pedido (relleno con el color de fondo), sin recortar.
+FORMATOS_IMG = {
+    "Original": None,
+    "1:1 cuadrado (2400×2400)": (2400, 2400),
+    "4:5 vertical (2400×3000)": (2400, 3000),
+    "16:9 horizontal (3200×1800)": (3200, 1800),
+}
+
+
+def _a_formato(path, size):
+    """Devuelve la ruta de una copia del PNG encuadrada en size=(ancho, alto), centrada, con márgenes del color de fondo."""
+    from PIL import Image
+    W, H = size
+    img = Image.open(path).convert("RGB")
+    margen = int(0.02 * min(W, H))   # aire mínimo alrededor
+    esc = min((W - 2 * margen) / img.width, (H - 2 * margen) / img.height)
+    img = img.resize((max(1, round(img.width * esc)), max(1, round(img.height * esc))), Image.LANCZOS)
+    lienzo = Image.new("RGB", (W, H), mtaurus_style.PAPER_COLOR)
+    lienzo.paste(img, ((W - img.width) // 2, (H - img.height) // 2))
+    base, _ = os.path.splitext(path)
+    out = f"{base}_{W}x{H}.png"
+    lienzo.save(out, optimize=True)
+    return out
+
+
+def _ratio_formato():
+    """Alto/ancho del formato elegido en esta sesión (None = original)."""
+    try:
+        size = FORMATOS_IMG.get(st.session_state.get("img_formato", "Original"))
+    except Exception:
+        return None
+    return size[1] / size[0] if size else None
+
+
+def _instalar_figsize_formato():
+    """Hace que plt.figure / plt.subplots usen la proporción del formato elegido: se conserva el ancho de cada
+    gráfico y se ajusta el alto, así el contenido llena el lienzo en vez de quedar con franjas vacías.
+    Se consulta el formato de la sesión en cada llamada (no afecta a otras sesiones)."""
+    import matplotlib.pyplot as plt
+    if getattr(plt, "_mt_formato", False):
+        return
+
+    def _ajustar(kw):
+        r = _ratio_formato()
+        fs = kw.get("figsize")
+        if r and fs:
+            kw["figsize"] = (fs[0], fs[0] * r)
+        return kw
+
+    _fig, _sub = plt.figure, plt.subplots
+    plt.figure = lambda *a, **kw: _fig(*a, **_ajustar(kw))
+    plt.subplots = lambda *a, **kw: _sub(*a, **_ajustar(kw))
+    plt._mt_formato = True
+
+
+_instalar_figsize_formato()
+
+
 def show_chart(path):
+    size = FORMATOS_IMG.get(st.session_state.get("img_formato", "Original"))
+    if size and isinstance(path, str) and os.path.isfile(path):
+        try:
+            path = _a_formato(path, size)
+        except Exception as e:
+            st.caption(f"No se pudo cambiar el formato ({e}); se muestra el original.")
     st.image(path, width="stretch")
     try:
         if isinstance(path, str) and os.path.isfile(path):
@@ -89,6 +153,10 @@ tool = st.sidebar.selectbox(
         "Ratio entre activos",
     ],
 )
+
+st.sidebar.selectbox("Formato de imagen (PNG)", list(FORMATOS_IMG), key="img_formato",
+                     help="Encuadra el gráfico en una proporción apta para redes (X/Twitter) sin recortarlo. "
+                          "Se aplica a la vista y al enlace «Abrir en grande».")
 
 FUENTES_DATOS = ["yfinance", "auto", "analisistecnico", "iol", "byma", "stooq"]
 
