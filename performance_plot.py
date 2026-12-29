@@ -159,7 +159,14 @@ def fetch_data_byma(tickers, start_date, end_date, total_return=True, avisos=Non
     if not columnas:
         return None, {}
     data = pd.DataFrame(columnas).sort_index()
-    data = data.loc[(data.index >= pd.Timestamp(start_date).normalize()) & (data.index <= pd.Timestamp(end_date))]
+    inicio = pd.Timestamp(start_date).normalize()
+    # un activo que empezó a cotizar después del inicio no es comparable: se saca
+    tarde = [c for c in data.columns
+             if data[c].first_valid_index() is None or data[c].first_valid_index() > inicio + pd.Timedelta(days=10)]
+    if tarde:
+        avisos.append("Sin precio al inicio del período (excluidos): " + ", ".join(tarde))
+        data = data.drop(columns=tarde)
+    data = data.loc[(data.index >= inicio) & (data.index <= pd.Timestamp(end_date))]
     return data, monedas
 
 
