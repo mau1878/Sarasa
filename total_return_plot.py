@@ -1,5 +1,6 @@
 """Retorno total (con dividendos / cupones) vs. precio, para acciones, CEDEARs y bonos de BYMA."""
 import os
+from datetime import date
 
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
@@ -26,12 +27,43 @@ def _cashflows():
         return pd.read_csv(os.path.join(DIR, "cashflows_bonos.csv"))
 
 
+RESPALDO = ("analisistecnico", "iol", "byma")
+
+
+def _precios(ticker, clases):
+    """(serie de cierres, fuente). Data912 primero; si no tiene el ticker, las otras fuentes de la app.
+    'CCL' es el dólar contado con liqui como activo y '^MERV' el índice."""
+    hoy = pd.Timestamp.today().normalize()
+    if ticker == "CCL":
+        return data_sources.get_ccl_series(pd.bdate_range("2015-01-01", hoy)).dropna(), "CCL implícito"
+    if not ticker.startswith("^"):
+        try:
+            s = data912.cierres(ticker, clases)
+        except Exception:
+            s = pd.Series(dtype=float)
+        if not s.empty:
+            return s, "Data912"
+    fuentes = ("auto",) if ticker.startswith("^") else RESPALDO
+    for f in fuentes:
+        df = data_sources.fetch_price_series(ticker, date(2015, 1, 1), hoy.date(), source=f)
+        if df.empty:
+            continue
+        s = df.iloc[:, 0].astype(float)
+        idx = pd.to_datetime(s.index)
+        if idx.tz is not None:
+            idx = idx.tz_localize(None)
+        s.index = idx.normalize()
+        s = s[s > 0]
+        return s[~s.index.duplicated(keep="last")].sort_index(), ("Yahoo" if f == "auto" else f)
+    return pd.Series(dtype=float), None
+
+
 def _serie(ticker, cashflows, manuales, desde=None, hasta=None):
     """(df precio/total en la moneda propia, moneda, log, avisos) de un ticker."""
     bono = eventos.id_bono(ticker, cashflows)
-    precio = data912.cierres(ticker, ("bonds",) if bono else ("stocks", "cedears", "bonds"))
+    precio, fuente = _precios(ticker, ("bonds",) if bono else ("stocks", "cedears", "bonds"))
     if precio.empty:
-        raise ValueError(f"{ticker}: Data912 no devolvió datos.")
+        raise ValueError(f"{ticker}: ninguna fuente devolvió datos.")
     fx, moneda = None, "ARS"
     if bono:
         ident, moneda = bono
@@ -51,8 +83,10 @@ def _serie(ticker, cashflows, manuales, desde=None, hasta=None):
         previas = precio.index[precio.index <= pd.Timestamp(desde)]
         desde = previas[-1] if len(previas) else precio.index[0]
     df, log, avisos = eventos.ajustar(precio, ev, moneda, fx, desde, hasta)
-    if not bono and not (ev["tipo"] == "dividendo").any():
+    if not bono and ticker != "CCL" and not ticker.startswith("^") and not (ev["tipo"] == "dividendo").any():
         avisos.append(f"{ticker}: no hay dividendos cargados en data/eventos.csv; el total coincide con el precio.")
+    if fuente not in ("Data912", "CCL implícito"):
+        avisos.append(f"{ticker}: precios de {fuente} (no está en Data912).")
     return df, moneda, log, [a if a.startswith(ticker) else f"{ticker}: {a}" for a in avisos]
 
 
