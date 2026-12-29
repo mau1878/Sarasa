@@ -142,7 +142,8 @@ def fetch_data_byma(tickers, start_date, end_date, total_return=True, avisos=Non
     columnas, monedas, sin_div = {}, {}, []
     for t in dict.fromkeys(tickers):
         try:
-            df, moneda, _, av = _serie(t.upper().replace(".BA", ""), cashflows, manuales)
+            df, moneda, _, av = _serie(t.upper().replace(".BA", ""), cashflows, manuales,
+                                      pd.Timestamp(start_date).normalize(), end_date)
         except Exception as e:
             avisos.append(f"{t}: {e}")
             continue
