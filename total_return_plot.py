@@ -26,7 +26,7 @@ def _cashflows():
         return pd.read_csv(os.path.join(DIR, "cashflows_bonos.csv"))
 
 
-def _serie(ticker, cashflows, manuales):
+def _serie(ticker, cashflows, manuales, desde=None, hasta=None):
     """(df precio/total en la moneda propia, moneda, log, avisos) de un ticker."""
     bono = eventos.id_bono(ticker, cashflows)
     precio = data912.cierres(ticker, ("bonds",) if bono else ("stocks", "cedears", "bonds"))
@@ -47,7 +47,10 @@ def _serie(ticker, cashflows, manuales):
         ev = propios
         if (ev["moneda"] == "USD").any():
             fx = data_sources.get_ccl_series(precio.index)
-    df, log, avisos = eventos.ajustar(precio, ev, moneda, fx)
+    if desde is not None:   # base del gráfico: última rueda <= desde
+        previas = precio.index[precio.index <= pd.Timestamp(desde)]
+        desde = previas[-1] if len(previas) else precio.index[0]
+    df, log, avisos = eventos.ajustar(precio, ev, moneda, fx, desde, hasta)
     if not bono and not (ev["tipo"] == "dividendo").any():
         avisos.append(f"{ticker}: no hay dividendos cargados en data/eventos.csv; el total coincide con el precio.")
     return df, moneda, log, [a if a.startswith(ticker) else f"{ticker}: {a}" for a in avisos]
@@ -63,7 +66,7 @@ def run_total_return(tickers, start, end, moneda="Pesos", mostrar_precio=True):
     for t in tickers:
         t = t.strip().upper().replace(".BA", "")
         try:
-            crudo, mon, log, av = _serie(t, cashflows, manuales)
+            crudo, mon, log, av = _serie(t, cashflows, manuales, start, end)
             nuevas = {}
             for destino, sufijo in destinos:
                 df = convertir(crudo, mon, destino).dropna()
