@@ -484,5 +484,16 @@
         "GD38D": "GD38D",
         "GD41D": "GD41D",
         "GD46D": "GD46D"
+    },
+    "Clases de activos (BYMA)": {
+        "CCL": "Dólar CCL",
+        "T15E7": "Tasa fija (T15E7)",
+        "TZX27": "Bono CER (TZX27)",
+        "TZV27": "Dollar linked (TZV27)",
+        "AL30": "Soberano HD (AL30)",
+        "^MERV": "Acciones (Merval)",
+        "SPY.BA": "S&P 500 (SPY)",
+        "GLD.BA": "Oro (GLD)",
+        "IBIT.BA": "Bitcoin (IBIT)"
     }
 }
