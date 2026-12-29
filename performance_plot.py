@@ -131,6 +131,48 @@ def fetch_ccl_proxy(start_date, end_date):
         print(f"Warning: Error fetching CCL: {e}")
         return None
 
+def fetch_data_byma(tickers, start_date, end_date, total_return=True, avisos=None):
+    """Cierres de Data912 con splits y (si total_return) dividendos/cupones.
+    Devuelve (DataFrame, {ticker: 'ARS'|'USD'})."""
+    from total_return_plot import _serie, _cashflows, DIR
+    import eventos
+    avisos = [] if avisos is None else avisos
+    cashflows = _cashflows()
+    manuales = eventos.cargar_eventos(os.path.join(DIR, "eventos.csv"))
+    columnas, monedas, sin_div = {}, {}, []
+    for t in dict.fromkeys(tickers):
+        try:
+            df, moneda, _, av = _serie(t.upper().replace(".BA", ""), cashflows, manuales)
+        except Exception as e:
+            avisos.append(f"{t}: {e}")
+            continue
+        columnas[t] = df["total" if total_return else "precio"]
+        monedas[t] = moneda
+        for a in av:
+            if "no hay dividendos" in a:
+                sin_div.append(t)
+            else:
+                avisos.append(a)
+    if total_return and sin_div:
+        avisos.append("Sin dividendos cargados (su total es igual al precio): " + ", ".join(sin_div))
+    if not columnas:
+        return None, {}
+    data = pd.DataFrame(columnas).sort_index()
+    data = data.loc[(data.index >= pd.Timestamp(start_date).normalize()) & (data.index <= pd.Timestamp(end_date))]
+    return data, monedas
+
+
+def convert_data(data, monedas, destino):
+    """Convierte cada columna desde su moneda de origen."""
+    from monedas import convertir
+    out = data.copy().astype(float)
+    for origen in ("ARS", "USD"):
+        cols = [c for c in data.columns if monedas.get(c) == origen]
+        if cols:
+            out[cols] = convertir(data[cols], origen, destino)
+    return out
+
+
 def calculate_performance(data, reference_prices=None):
     data = data.dropna(how='all')
     if data.empty:
@@ -807,7 +849,11 @@ def run_performance(
     two_columns=False,       # perdedores | ganadores en dos columnas (solo con una fecha de inicio)
     symlog=False,            # escala symlog: comprime los extremos (solo con una fecha de inicio)
     top_n=None,              # muestra solo los N mayores subas y las N mayores bajas (None/0 = todas; solo con una fecha)
-    show_breadth=False       # agrega al subtítulo "X de N en baja · Y en suba" (solo con una fecha)
+    show_breadth=False,      # agrega al subtítulo "X de N en baja · Y en suba" (solo con una fecha)
+    source="yahoo",          # 'yahoo' | 'byma' (Data912 + eventos propios)
+    currency="nominal",      # 'nominal' | 'usd' | 'real' | 'usd_vs_real'
+    total_return=True,       # solo con source='byma': reinvierte dividendos/cupones
+    avisos=None              # lista opcional donde se agregan advertencias
 ):
     name_mapping = load_ticker_names(tickers_file) if tickers_file else {}
 
@@ -827,6 +873,13 @@ def run_performance(
             print(f"Warning: comparación rápida inválida: {compare_periods}")
             return None
     dual = bool(custom_start_date and custom_start_date_2) or quick
+    avisos = [] if avisos is None else avisos
+    if ccl_adjust and currency == "nominal":
+        currency = "usd"
+    vs = currency == "usd_vs_real"
+    if vs and dual:
+        print("Warning: la comparación USD vs pesos constantes admite un solo período.")
+        return None
     if custom_start_date_2 and not custom_start_date and not quick:
         print("Warning: la 2.ª fecha de inicio se ignora si no hay una 1.ª fecha de inicio personalizada.")
 
@@ -841,21 +894,70 @@ def run_performance(
     else:
         target_ref_date, start_date = _period_spec(period, now)
 
-    data = fetch_data(tickers, start_date, end_date)
+    if source == "byma":
+        data, monedas = fetch_data_byma(tickers, start_date, end_date, total_return, avisos)
+    else:
+        data = fetch_data(tickers, start_date, end_date)
+        monedas = {}
     if data is None or data.empty:
         return None
     data = data.dropna(axis=1, how="all")
     if data.empty:
         return None
 
-    if ccl_adjust:
-        ccl_ratio = fetch_ccl_proxy(start_date, end_date)
-        if ccl_ratio is not None:
-            ccl_ratio_aligned = ccl_ratio.reindex(data.index).interpolate(method='time').ffill().bfill()
-            data = data.div(ccl_ratio_aligned, axis=0)
-            group_name += " (Ajustado CCL)"
-        else:
-            print("Warning: Could not fetch CCL proxy correctly.")
+    if source != "byma":
+        monedas = {c: "ARS" if str(c).upper().endswith(".BA") or c == "^MERV" else "USD" for c in data.columns}
+    else:
+        group_name += " · retorno total" if total_return else " · solo precio"
+
+    data_real = None
+    try:
+        if vs:
+            data_real = convert_data(data, monedas, "real")
+            data = convert_data(data, monedas, "usd")
+        elif currency != "nominal":
+            data = convert_data(data, monedas, currency)
+    except Exception as e:
+        avisos.append(str(e))
+        return None
+
+    if currency == "usd":
+        group_name += " (USD CCL)"
+    elif currency == "real":
+        group_name += " (pesos constantes)"
+    if currency in ("real", "usd_vs_real"):
+        from monedas import nota_ipc
+        nota = nota_ipc(data.index[-1])
+        if nota:
+            subtitle = "\n".join(t for t in [(subtitle or "").strip(), nota] if t)
+
+    # ---------- Mismo período en dólares CCL y en pesos constantes ----------
+    if vs:
+        perfs, base = [], None
+        for d in (data, data_real):
+            ref = None
+            if target_ref_date is not None:
+                previas = d.index[d.index <= pd.Timestamp(target_ref_date)]
+                if len(previas):
+                    base = previas.max()
+                    ref = d.loc[:base].ffill().iloc[-1]
+                    d = d.loc[base:]
+            perfs.append(calculate_performance(d, ref))
+        perf_df = pd.concat([perfs[0].rename('A'), perfs[1].rename('B')], axis=1)
+        perf_df = perf_df.sort_values(by='B' if str(sort_by).upper() == 'B' else 'A',
+                                      ascending=False, na_position='last')
+        inicio = base if base is not None else data.index[0]
+        return create_dual_bar_plot(
+            perf_df,
+            f"Performance: {group_name}",
+            f"Periodo: {inicio:%d/%m/%Y} - {data.index[-1]:%d/%m/%Y}",
+            name_mapping,
+            [(label_a or "").strip() or "En dólares (CCL)",
+             (label_b or "").strip() or "En pesos constantes (IPC)"],
+            subtitle=subtitle,
+            style=dual_style,
+            value_tags=("USD", "real"),
+        )
 
     # ---------- Dos fechas de inicio ----------
     if dual:

@@ -453,5 +453,36 @@
     "ETHA": "ETHA (Ethereum)",
     "BTC-USD": "BTC-USD",
     "ETH-USD": "ETH-USD"
+    },
+    "Acciones locales (BYMA)": {
+        "GGAL.BA": "GGAL",
+        "YPFD.BA": "YPFD",
+        "PAMP.BA": "PAMP",
+        "BMA.BA": "BMA",
+        "BBAR.BA": "BBAR",
+        "SUPV.BA": "SUPV",
+        "TGSU2.BA": "TGSU2",
+        "TGNO4.BA": "TGNO4",
+        "CEPU.BA": "CEPU",
+        "EDN.BA": "EDN",
+        "TRAN.BA": "TRAN",
+        "ALUA.BA": "ALUA",
+        "TXAR.BA": "TXAR",
+        "LOMA.BA": "LOMA",
+        "CRES.BA": "CRES",
+        "BYMA.BA": "BYMA"
+    },
+    "Bonos soberanos USD (solo BYMA)": {
+        "AL29D": "AL29D",
+        "AL30D": "AL30D",
+        "AL35D": "AL35D",
+        "AE38D": "AE38D",
+        "AL41D": "AL41D",
+        "GD29D": "GD29D",
+        "GD30D": "GD30D",
+        "GD35D": "GD35D",
+        "GD38D": "GD38D",
+        "GD41D": "GD41D",
+        "GD46D": "GD46D"
     }
 }

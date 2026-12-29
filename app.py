@@ -31,6 +31,7 @@ from distribution_plot import (
     run_average_changes, run_yearly_ranking, run_descriptive_stats, run_period_line,
 )
 import data_sources
+from total_return_plot import run_total_return, MONEDAS as TR_MONEDAS
 import stock_adjuster
 import plotly.io as pio
 import mtaurus_style
@@ -174,6 +175,7 @@ tool = st.sidebar.selectbox(
         "Cálculos Personalizados (Ratios)",
         "Análisis de Volatilidad",
         "Ratio entre activos",
+        "Retorno total (Merval y bonos)",
     ],
 )
 
@@ -926,6 +928,25 @@ elif tool == "Performance":
     groups = load_ticker_groups()
     group_names = ["(ninguno)"] + [g["name"] for g in groups]
     selected_group = st.selectbox("Grupo predefinido (tickergroups.json)", group_names)
+
+    fuente_label = st.radio(
+        "Datos", ["Yahoo Finance", "BYMA (Data912): acciones locales y bonos"], horizontal=True,
+        help="Con BYMA se usan los tickers locales (GGAL o GGAL.BA, AL30, AL30D).",
+    )
+    perf_source = "byma" if fuente_label.startswith("BYMA") else "yahoo"
+    total_return = True
+    if perf_source == "byma":
+        total_return = st.radio("Retorno", ["Total (con dividendos/cupones)", "Solo precio"],
+                                horizontal=True).startswith("Total")
+
+    moneda_label = st.selectbox(
+        "Moneda",
+        ["Nominal (moneda de origen)", "Dólares (CCL)", "Pesos constantes (IPC)",
+         "Comparar: dólares CCL vs pesos constantes"],
+        help="Los tickers sin .BA de Yahoo se toman como dólares.",
+    )
+    currency = {"Nom": "nominal", "Dól": "usd", "Pes": "real", "Com": "usd_vs_real"}[moneda_label[:3]]
+    compare_currency = currency == "usd_vs_real"
     
     tickers_str = st.text_input("Tickers manuales (coma)", "")
     
@@ -946,7 +967,7 @@ elif tool == "Performance":
             max_value=datetime.now().date()
         )
 
-        compare_two = st.checkbox(
+        compare_two = not compare_currency and st.checkbox(
             "Comparar con una segunda fecha de inicio",
             value=False,
             help="Muestra en el mismo gráfico la performance desde dos fechas de inicio distintas.",
@@ -970,7 +991,7 @@ elif tool == "Performance":
 
     # Comparación rápida: dos períodos predefinidos, sin elegir fechas a mano
     quick_pair = None
-    if not use_custom_start:
+    if not use_custom_start and not compare_currency:
         quick_label = st.selectbox(
             "Comparación rápida (2 períodos)",
             ["Ninguna"] + QUICK_PAIR_OPTIONS,
@@ -980,11 +1001,12 @@ elif tool == "Performance":
         if quick_label != "Ninguna":
             quick_pair = tuple(quick_label.split(" vs "))
 
-    if custom_start_date_2 is not None or quick_pair:
+    if custom_start_date_2 is not None or quick_pair or compare_currency:
         by_date = custom_start_date_2 is not None
-        sort_label = st.radio("Ordenar por", ["1.ª fecha", "2.ª fecha"] if by_date else ["1.º período", "2.º período"],
+        sort_label = st.radio("Ordenar por", ["Dólares", "Pesos constantes"] if compare_currency else
+                              ["1.ª fecha", "2.ª fecha"] if by_date else ["1.º período", "2.º período"],
                               horizontal=True)
-        sort_by = "A" if sort_label.startswith("1") else "B"
+        sort_by = "A" if sort_label.startswith(("1", "Dól")) else "B"
         style_label = st.selectbox(
             "Estilo (2 fechas)",
             ["Automático", "Barras pareadas", "Barra ancha + barra fina"],
@@ -993,8 +1015,6 @@ elif tool == "Performance":
         )
         dual_style = {"Automático": "auto", "Barras pareadas": "paired",
                       "Barra ancha + barra fina": "bullet"}[style_label]
-
-    adjust_ccl = st.checkbox("Ajustar por USD CCL (YPFD.BA/YPF)", False)
 
     orientation_label = st.selectbox(
         "Orientación",
@@ -1065,7 +1085,7 @@ elif tool == "Performance":
             # Si performance_plot.py desplegado es una versión anterior a este app.py, avisar en claro
             # (en vez de un TypeError) y no dibujar: un gráfico sin la 2.ª fecha podría publicarse por error.
             import inspect
-            _needed = ["orientation", "subtitle", "custom_start_date_2", "label_a", "label_b", "sort_by", "dual_style", "compare_periods", "two_columns", "symlog", "top_n", "show_breadth"]
+            _needed = ["orientation", "subtitle", "custom_start_date_2", "label_a", "label_b", "sort_by", "dual_style", "compare_periods", "two_columns", "symlog", "top_n", "show_breadth", "source", "currency", "total_return", "avisos"]
             _missing = [k for k in _needed if k not in inspect.signature(run_performance).parameters]
             if _missing:
                 st.error(
@@ -1074,12 +1094,16 @@ elif tool == "Performance":
                     "(junto con mtaurus_style.py) y reiniciá la app."
                 )
                 st.stop()
+            avisos = []
             path = run_performance(
                 tickers,
                 period=period,
                 group_name=group_name,
                 tickers_file=TICKERGROUPSFILE if show_descriptions else None,
-                ccl_adjust=adjust_ccl,
+                source=perf_source,
+                currency=currency,
+                total_return=total_return,
+                avisos=avisos,
                 custom_start_date=custom_start_date,  # ← NEW
                 orientation=orientation,
                 subtitle=subtitle.strip() or None,
@@ -1094,6 +1118,8 @@ elif tool == "Performance":
                 top_n=int(max_bars_side) or None,
                 show_breadth=show_breadth
             )
+            for aviso in avisos:
+                st.warning(aviso)
             if path and os.path.exists(path):
                 show_chart(path)
             else:
@@ -1807,3 +1833,28 @@ elif tool == "Ratio entre activos":
             prices = get_ratio_prices(active["main"], active["compare"], active["start_year"])
             if prices is not None:
                 render_ratio_simulator(prices[0], prices[1], active["main"], active["compare"])
+
+# ---- Retorno total (acciones locales, CEDEARs y bonos en BYMA) ----
+elif tool == "Retorno total (Merval y bonos)":
+    st.caption("Acciones y bonos en pesos (GGAL, AL30), en dólares (AL30D, GD35D). Datos: Data912. "
+               "Máximo recomendado: 6 tickers.")
+    tr_tickers = st.text_input("Tickers separados por coma", "BYMA, AL30D", key="tr_tickers")
+    col1, col2, col3 = st.columns(3)
+    tr_start = col1.date_input("Desde", datetime.now() - timedelta(days=730),
+                               min_value=datetime(2000, 1, 1), key="tr_start")
+    tr_end = col2.date_input("Hasta", datetime.now(), min_value=datetime(2000, 1, 1), key="tr_end")
+    tr_moneda = col3.selectbox("Moneda", TR_MONEDAS, key="tr_moneda")
+    tr_precio = st.checkbox("Mostrar también solo precio (línea punteada)", True, key="tr_precio")
+
+    if st.button("Generar retorno total"):
+        with st.spinner("Descargando y ajustando..."):
+            path, resumen, log, avisos = run_total_return(
+                [t for t in tr_tickers.split(",") if t.strip()], tr_start, tr_end, tr_moneda, tr_precio)
+        for aviso in avisos:
+            st.warning(aviso)
+        if path:
+            show_chart(path)
+            st.dataframe(resumen, hide_index=True)
+            if not log.empty:
+                with st.expander("Eventos aplicados (control de fechas ex)"):
+                    st.dataframe(log, hide_index=True)

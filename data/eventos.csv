@@ -1,0 +1,7 @@
+# Eventos de acciones (los cupones de bonos salen de cashflows_bonos.csv).
+# tipo: split | dividendo. valor: acciones nuevas por cada vieja (split) o monto por acción (dividendo).
+# tipo_fecha: ex | registro | pago. base: nominal (como se anunció) | actual (ajustado por splits, ej. Yahoo).
+ticker,tipo,fecha,tipo_fecha,valor,moneda,base,fuente,nota
+BYMA,split,2022-07-07,ex,10,,,mercadosargentina.com.ar,fecha sin verificar con aviso oficial
+BYMA,split,2024-05-13,registro,5,,,Aviso de pago BYMA 07/05/2024,
+BYMA,split,2025-05-26,registro,2,,,X @BYMAOficial 22/05/2025,
