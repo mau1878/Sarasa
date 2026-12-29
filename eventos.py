@@ -110,10 +110,12 @@ def eventos_bono(ticker, cashflows):
     })[COLUMNAS]
 
 
-def ajustar(precio, eventos, moneda_precio="ARS", fx=None):
+def ajustar(precio, eventos, moneda_precio="ARS", fx=None, desde=None, hasta=None):
     """
     precio: Series de cierres SIN reinvertir (índice de ruedas).
     eventos: DataFrame con COLUMNAS. fx: Series ARS por USD (si hay cruce de monedas).
+
+    desde / hasta: rango graficado; los avisos se limitan a él (el ajuste usa toda la serie).
 
     Devuelve (df, log, avisos). df: 'precio' (ajustado solo por splits) y
     'total' (además reinvierte dividendos/cupones al cierre ex).
@@ -159,7 +161,8 @@ def ajustar(precio, eventos, moneda_precio="ARS", fx=None):
             monto /= np.prod([r for d, r, pre in splits if d > ex and pre])
         if ev.moneda != moneda_precio:
             if fx is None or pd.isna(fx.reindex(ruedas).ffill().get(ex, np.nan)):
-                avisos.append(f"{ev.ticker}: sin tipo de cambio para el pago del {ev.fecha.date()}; se omitió.")
+                if desde is None or ex > pd.Timestamp(desde):
+                    avisos.append(f"{ev.ticker}: sin tipo de cambio para el pago del {ev.fecha.date()}; se omitió.")
                 continue
             tc = fx.reindex(ruedas).ffill()[ex]
             monto = monto * tc if moneda_precio == "ARS" else monto / tc
@@ -171,8 +174,14 @@ def ajustar(precio, eventos, moneda_precio="ARS", fx=None):
     df = pd.DataFrame({"precio": precio * f_split})
     df["total"] = df["precio"] * f_pago
 
-    saltos = df["precio"].pct_change()
+    p = df["precio"]
+    saltos = p.pct_change()
     for d, s in saltos[saltos.abs() > UMBRAL_SALTO_SIN_EXPLICAR].items():
+        # solo los saltos que afectan al gráfico: posteriores al primer día mostrado
+        if desde is not None and d <= pd.Timestamp(desde):
+            continue
+        if hasta is not None and d > pd.Timestamp(hasta):
+            continue
         if d not in explicadas:
             avisos.append(f"Salto de {s:+.0%} el {d.date()} sin evento cargado (¿split o dato erróneo?).")
     return df, pd.DataFrame(log), avisos
