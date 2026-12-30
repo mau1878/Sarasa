@@ -28,9 +28,23 @@ def _cashflows():
 
 
 RESPALDO = ("analisistecnico", "iol", "byma")
+HUECO_MAXIMO = 15   # días corridos sin cotización que ya no se explican por feriados
 
 
-def _precios(ticker, clases):
+def hueco_maximo(serie, desde=None, hasta=None):
+    """Mayor tramo sin datos (días) dentro del rango, contando los extremos."""
+    hoy = pd.Timestamp.today().normalize()
+    hasta = min(pd.Timestamp(hasta).normalize(), hoy) if hasta is not None else hoy
+    desde = pd.Timestamp(desde).normalize() if desde is not None else serie.index[0]
+    dentro = serie.index[(serie.index >= desde - pd.Timedelta(days=HUECO_MAXIMO)) & (serie.index <= hasta)]
+    if len(dentro) == 0:
+        return 10_000
+    primero = max((dentro[0] - desde).days, 0)
+    entre = pd.Series(dentro).diff().dt.days.max() if len(dentro) > 1 else 0
+    return max(primero, 0 if pd.isna(entre) else entre, (hasta - dentro[-1]).days)
+
+
+def _precios(ticker, clases, desde=None, hasta=None):
     """(serie de cierres, fuente). Data912 primero; si no tiene el ticker, las otras fuentes de la app.
     'CCL' es el dólar contado con liqui como activo y '^MERV' el índice."""
     hoy = pd.Timestamp.today().normalize()
@@ -44,6 +58,7 @@ def _precios(ticker, clases):
         if not s.empty:
             return s, "Data912"
     fuentes = ("auto",) if ticker.startswith("^") else RESPALDO
+    mejor = (None, None, None)   # (hueco, serie, fuente)
     for f in fuentes:
         df = data_sources.fetch_price_series(ticker, date(2015, 1, 1), hoy.date(), source=f)
         if df.empty:
@@ -54,14 +69,22 @@ def _precios(ticker, clases):
             idx = idx.tz_localize(None)
         s.index = idx.normalize()
         s = s[s > 0]
-        return s[~s.index.duplicated(keep="last")].sort_index(), ("Yahoo" if f == "auto" else f)
-    return pd.Series(dtype=float), None
+        s = s[~s.index.duplicated(keep="last")].sort_index()
+        hueco = hueco_maximo(s, desde, hasta)
+        if mejor[0] is None or hueco < mejor[0]:
+            mejor = (hueco, s, "Yahoo" if f == "auto" else f)
+        if hueco <= HUECO_MAXIMO:
+            break
+    if mejor[1] is None:
+        return pd.Series(dtype=float), None
+    return mejor[1], mejor[2]
 
 
 def _serie(ticker, cashflows, manuales, desde=None, hasta=None):
     """(df precio/total en la moneda propia, moneda, log, avisos) de un ticker."""
     bono = eventos.id_bono(ticker, cashflows)
-    precio, fuente = _precios(ticker, ("bonds",) if bono else ("stocks", "cedears", "bonds"))
+    precio, fuente = _precios(ticker, ("bonds",) if bono else ("stocks", "cedears", "bonds"),
+                             desde, hasta)
     if precio.empty:
         raise ValueError(f"{ticker}: ninguna fuente devolvió datos.")
     fx, moneda = None, "ARS"
@@ -74,8 +97,10 @@ def _serie(ticker, cashflows, manuales, desde=None, hasta=None):
     else:
         propios = manuales[manuales["ticker"] == ticker]
         cedear = eventos.eventos_cedear(ticker, data_sources.SPLITS)
-        if not cedear.empty and not (propios["tipo"] == "split").any():
-            propios = pd.concat([propios, cedear])
+        manual = propios[propios["tipo"] == "split"]
+        for _, c in cedear.iterrows():   # se suma salvo que ya esté cargado a mano
+            if not ((manual["fecha"] - c["fecha"]).abs() <= pd.Timedelta(days=30)).any():
+                propios = pd.concat([propios, c.to_frame().T.infer_objects()])
         ev = propios
         if (ev["moneda"] == "USD").any():
             fx = data_sources.get_ccl_series(precio.index)
