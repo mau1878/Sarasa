@@ -27,7 +27,7 @@ def _cashflows():
         return pd.read_csv(os.path.join(DIR, "cashflows_bonos.csv"))
 
 
-RESPALDO = ("analisistecnico", "iol", "byma")
+RESPALDO = ("iol", "analisistecnico", "byma")
 HUECO_MAXIMO = 15   # días corridos sin cotización que ya no se explican por feriados
 
 
