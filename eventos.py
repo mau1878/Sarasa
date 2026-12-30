@@ -183,5 +183,7 @@ def ajustar(precio, eventos, moneda_precio="ARS", fx=None, desde=None, hasta=Non
         if hasta is not None and d > pd.Timestamp(hasta):
             continue
         if d not in explicadas:
-            avisos.append(f"Salto de {s:+.0%} el {d.date()} sin evento cargado (¿split o dato erróneo?).")
+            dias = (d - ruedas[ruedas.get_loc(d) - 1]).days
+            avisos.append(f"Salto de {s:+.0%} el {d.date()} sin evento cargado (¿split o dato erróneo?); "
+                          f"{dias} días desde el dato anterior.")
     return df, pd.DataFrame(log), avisos
