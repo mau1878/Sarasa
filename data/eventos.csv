@@ -61,3 +61,4 @@ BYMA,dividendo,2025-09-22,ex,6.56001,ARS,nominal,stockanalysis.com,
 BYMA,dividendo,2026-04-15,registro,0.0162662613,USD,nominal,Aviso BYMA (monto en USD),
 CRES,dividendo,2026-10-27,ex,114.49,ARS,nominal,rankia.com.ar,falta la parte en acciones IRSA (0.0213 por CRES)
 YPFD,split,2026-08-03,registro,10,,,Form 6-K / YPF split 1:10,
+SPY,split,2026-05-29,ex,3,,,Cambio de ratio BYMA 20:1 a 60:1,
