@@ -131,10 +131,34 @@ def fetch_ccl_proxy(start_date, end_date):
         print(f"Warning: Error fetching CCL: {e}")
         return None
 
+CEDEARS_CONTROL = ("SPY", "QQQ", "DIA", "IWM", "EEM", "EWZ", "GLD", "IBIT", "ETHA")
+
+
+def _controlar_cedears(data, inicio, fin, avisos):
+    """Compara cada CEDEAR (pasado a dólares CCL) con su subyacente en EE.UU.: una diferencia
+    grande delata un cambio de ratio sin cargar o un precio mal."""
+    import data_sources
+    for c in data.columns:
+        base = c.upper().replace(".BA", "")
+        if base not in CEDEARS_CONTROL:
+            continue
+        try:
+            local = data[c].dropna()
+            usd = local / data_sources.get_ccl_series(local.index)
+            us = data_sources.fetch_price_series(base, local.index[0].date(), pd.Timestamp(fin).date(),
+                                                 source="yfinance").iloc[:, 0].dropna()
+            dif = (usd.iloc[-1] / usd.iloc[0]) / (us.iloc[-1] / us.iloc[0]) - 1
+        except Exception:
+            avisos.append(f"{c}: no se pudo comparar con {base} en EE.UU.")
+            continue
+        if abs(dif) > 0.12:
+            avisos.append(f"REVISAR {c}: en USD difiere {dif:+.0%} de {base} en EE.UU.")
+
+
 def fetch_data_byma(tickers, start_date, end_date, total_return=True, avisos=None):
     """Cierres de Data912 con splits y (si total_return) dividendos/cupones.
     Devuelve (DataFrame, {ticker: 'ARS'|'USD'})."""
-    from total_return_plot import _serie, _cashflows, DIR
+    from total_return_plot import _serie, _cashflows, DIR, hueco_maximo, HUECO_MAXIMO
     import eventos
     avisos = [] if avisos is None else avisos
     cashflows = _cashflows()
@@ -160,12 +184,18 @@ def fetch_data_byma(tickers, start_date, end_date, total_return=True, avisos=Non
         return None, {}
     data = pd.DataFrame(columnas).sort_index()
     inicio = pd.Timestamp(start_date).normalize()
-    # un activo que empezó a cotizar después del inicio no es comparable: se saca
-    tarde = [c for c in data.columns
-             if data[c].first_valid_index() is None or data[c].first_valid_index() > inicio + pd.Timedelta(days=10)]
-    if tarde:
-        avisos.append("Sin precio al inicio del período (excluidos): " + ", ".join(tarde))
-        data = data.drop(columns=tarde)
+    # el CCL se calcula sobre días hábiles genéricos: dejar solo las ruedas de los demás activos
+    if "CCL" in data.columns and data.shape[1] > 1:
+        data = data[data.drop(columns="CCL").notna().any(axis=1)]
+    # sin precio al inicio o con huecos largos el retorno no es comparable: se saca
+    malos = []
+    for c in data.columns:
+        hueco = hueco_maximo(data[c].dropna(), inicio, end_date)
+        if hueco > HUECO_MAXIMO:
+            malos.append(c)
+            avisos.append(f"{c}: excluido, faltan datos en el período (hueco de {hueco:.0f} días).")
+    data = data.drop(columns=malos)
+    _controlar_cedears(data, inicio, end_date, avisos)
     data = data.loc[(data.index >= inicio) & (data.index <= pd.Timestamp(end_date))]
     return data, monedas
 
