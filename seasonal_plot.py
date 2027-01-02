@@ -211,12 +211,14 @@ def run_seasonal(ticker, start="01-01", end="12-31", n_years=5, ticker2=None, fa
                  ghost_alpha=0.22, ghost_halo=False):
     """start/end: 'MM-DD' o 'DD/MM'. years: lista explícita de años; si no, los últimos n_years con datos."""
     ticker = ticker.strip().upper()
+    if ticker == "SPX":
+        ticker = "^GSPC"                          # en Yahoo el S&P 500 es ^GSPC (datos desde fines de 1927)
     sm_sd, em_ed = _parse_md(start, (1, 1)), _parse_md(end, (12, 31))
     this_year = datetime.now().year
-    cand = sorted(years, reverse=True) if years else list(range(this_year, this_year - 40, -1))
+    cand = sorted(years, reverse=True) if years else list(range(this_year, this_year - 101, -1))
     first = min(cand + ([highlight] if highlight else [])) - 1
     tks = [ticker] + ([ticker2.strip().upper()] if ticker2 else [])
-    df = fetch_data(tks, f"{max(first, 1990)}-01-01")
+    df = fetch_data(tks, f"{max(first, 1900)}-01-01")
     if df.empty or ticker not in df.columns:
         return None
     if ticker2:

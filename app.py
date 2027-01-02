@@ -907,7 +907,7 @@ elif tool == "Comparación interanual":
     c1, c2, c3 = st.columns(3)
     sc_start = c1.text_input("Desde (DD/MM)", "01/01", help="Fecha del calendario en que arranca cada año, p. ej. 01/01 o 01/09.")
     sc_end = c2.text_input("Hasta (DD/MM)", "31/12", help="Si es anterior al inicio, la ventana cruza el fin de año (01/09 a 31/03).")
-    sc_n = c3.number_input("Cantidad de años", min_value=2, max_value=30, value=5, step=1)
+    sc_n = c3.number_input("Cantidad de años", min_value=2, max_value=100, value=5, step=1)
     sc_years_str = st.text_input("Años específicos (opcional, separados por coma)", "",
                                  help="Si completás esto, se ignora la cantidad de años. Ej.: 2018, 2020, 2022, 2026")
     sc_hl_str = st.text_input("Año a destacar (opcional)", "",
