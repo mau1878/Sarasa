@@ -916,7 +916,7 @@ elif tool == "Comparación interanual":
     sc_ghost = st.checkbox("Atenuar los demás años (modo fantasma)", False)
     sc_out, sc_alpha, sc_halo = 0, 0.22, False
     if sc_ghost:
-        sc_alpha = st.slider("Intensidad de las líneas grises", 0.05, 0.80, 0.22, 0.01)
+        sc_alpha = st.slider("Intensidad de las líneas grises", 0.05, 0.80, 0.10 if sc_n >= 50 else 0.22, 0.01)
         sc_halo = st.checkbox("Halo suave en las líneas grises", False)
         sc_out = st.number_input("Años a semidestacar (los más alejados del promedio)", min_value=0, max_value=10,
                                  value=2, step=1, help="Según la distancia media a la curva promedio en todo el período.")
