@@ -20,6 +20,23 @@ from returns_evolution_plot import (
 CURRENT_COLOR = '#ffee77'
 MEAN_COLOR = '#ffffff'
 MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+                "septiembre", "octubre", "noviembre", "diciembre"]
+NOMBRES_INDICES = {"^GSPC": "S&P 500", "^SPX": "S&P 500", "^DJI": "Dow Jones", "^IXIC": "Nasdaq Composite",
+                   "^NDX": "Nasdaq 100", "^RUT": "Russell 2000", "^MERV": "Merval"}
+
+
+def _periodo(years, extra=(), crosses=False):
+    """Texto con los años graficados: '1928–2026', '2022–2026 y 2008' o '2018, 2020, 2022'."""
+    fmt = (lambda y: f"{y}/{(y + 1) % 100:02d}") if crosses else str
+    base = sorted(y for y in years if y not in extra)
+    if len(base) > 2 and base[-1] - base[0] == len(base) - 1:
+        txt = f"{fmt(base[0])}–{fmt(base[-1])}"
+    elif len(base) <= 8:
+        txt = ", ".join(fmt(y) for y in base)
+    else:
+        txt = f"{len(base)} años entre {fmt(base[0])} y {fmt(base[-1])}"
+    return txt + "".join(f" y {fmt(y)}" for y in extra)
 
 
 def _parse_md(s, default):
@@ -73,12 +90,6 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
     this_year = datetime.now().year
     years = sorted(windows)
     hl = highlight if highlight in windows else this_year     # año destacado
-    ranked = [y for y in years if y != hl]
-    # Toda la paleta, sin los colores parecidos al del año en curso; si hay más años que colores, se repiten
-    pal = [c for c in get_line_colors(40)
-           if np.linalg.norm(np.array(to_rgb(c)) - np.array(to_rgb(CURRENT_COLOR))) > 0.45]
-    color_of = {y: pal[i % len(pal)] for i, y in enumerate(ranked)}
-    color_of[hl] = CURRENT_COLOR
 
     fig = plt.figure(figsize=(17, 9.5), facecolor=PAPER_COLOR)
     ax = fig.add_subplot(111, facecolor=BG_COLOR)
@@ -119,6 +130,14 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
                 dist[y] = np.abs(np.interp(grid[m], x, r) - mean_curve[m]).mean()
         semi = set(sorted(dist, key=dist.get, reverse=True)[:n_outliers])
 
+    # Colores: en modo fantasma solo los usan los semidestacados, así salen bien distintos entre sí
+    ranked = sorted(semi) if ghost else [y for y in years if y != hl]
+    # Toda la paleta, sin los colores parecidos al del año en curso; si hay más años que colores, se repiten
+    pal = [c for c in get_line_colors(40)
+           if np.linalg.norm(np.array(to_rgb(c)) - np.array(to_rgb(CURRENT_COLOR))) > 0.45]
+    color_of = {y: pal[i % len(pal)] for i, y in enumerate(ranked)}
+    color_of[hl] = CURRENT_COLOR
+
     for y in years:
         x, r = windows[y]
         is_cur = y == hl
@@ -135,7 +154,7 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
 
     # Línea "hoy": cuánto llevaba cada año en el mismo punto de la ventana
     if x_today is not None and len(windows) > 1:
-        ax.axvline(x_today, color=color_of[this_year], linestyle=(0, (3, 3)), linewidth=1.2, alpha=0.6, zorder=3)
+        ax.axvline(x_today, color=color_of.get(this_year, CURRENT_COLOR), linestyle=(0, (3, 3)), linewidth=1.2, alpha=0.6, zorder=3)
         for y in years:
             if y == this_year or y not in ends:
                 continue
@@ -184,14 +203,25 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
     sm, sd = start_md
     em, ed = end_md
     fig.suptitle(
-        f"Comparación interanual — {name}\n"
-        f"Retorno acumulado desde el {sd} de {MESES[sm - 1]} hasta el {ed} de {MESES[em - 1]}, un año por línea",
+        f"{NOMBRES_INDICES.get(name, name)}: comparación interanual, {_periodo(years, mean_exclude, (em, ed) < (sm, sd))}\n"
+        f"Retorno acumulado del {sd} de {MESES_LARGOS[sm - 1]} al {ed} de {MESES_LARGOS[em - 1]}"
+        f"{', índice de precios sin dividendos' if name in NOMBRES_INDICES else ''}",
         fontsize=22, color=TEXT_COLOR, fontweight='bold', y=0.96)
     fig.text(0.5, 0.5, "@MTaurus_ok", fontsize=90, color=(140 / 255, 140 / 255, 180 / 255, 0.09),
              ha='center', va='center', rotation=30, zorder=999)
 
     plt.tight_layout()
     _avoid_title_overlap(fig, ax)
+    notas = []
+    if hl in windows:
+        notas.append(f"En amarillo: {hl}.")
+    if semi:
+        notas.append("En color: " + ("el año que más se aleja" if len(semi) == 1 else f"los {len(semi)} años que más se alejan")
+                     + " del promedio (distancia media diaria).")
+    if ghost:
+        notas.append("En gris: los demás años.")
+    notas.append("Datos: Yahoo Finance.")
+    fig.text(0.5, -0.005, " ".join(notas), fontsize=13, color=TEXT_COLOR, alpha=0.8, ha='center', va='top')
     _spread_labels(fig, ax, texts, relayout=False)
     for t in texts:
         ex, ey, col, _ = ends[t.get_gid()]
