@@ -910,12 +910,17 @@ elif tool == "Comparación interanual":
     sc_n = c3.number_input("Cantidad de años", min_value=2, max_value=30, value=5, step=1)
     sc_years_str = st.text_input("Años específicos (opcional, separados por coma)", "",
                                  help="Si completás esto, se ignora la cantidad de años. Ej.: 2018, 2020, 2022, 2026")
+    sc_hl_str = st.text_input("Año a destacar (opcional)", "",
+                              help="Vacío: se destaca el año en curso. Si el año elegido no está entre los graficados, se agrega.")
     sc_mean = st.checkbox("Mostrar promedio de los años completos", True)
     if st.button("Generar gráfico", key="sc_go"):
         try:
             yrs = [int(x) for x in sc_years_str.replace(";", ",").split(",") if x.strip()] or None
+            sc_hl = int(sc_hl_str) if sc_hl_str.strip() else None
+            if sc_hl and not 1900 <= sc_hl <= 2100:
+                raise ValueError
             p = run_seasonal(sc_t1, sc_start, sc_end, int(sc_n),
-                             ticker2=sc_t2, factor=sc_factor, show_mean=sc_mean, years=yrs)
+                             ticker2=sc_t2, factor=sc_factor, show_mean=sc_mean, years=yrs, highlight=sc_hl)
         except ValueError:
             p = None
             st.warning("Revisá el formato de las fechas (DD/MM) y de los años.")

@@ -65,16 +65,19 @@ def seasonal_windows(series, start_md, end_md, years):
     return out
 
 
-def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, output_path="seasonal_plot.png"):
+def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, output_path="seasonal_plot.png",
+                  highlight=None, mean_exclude=()):
     if not windows:
         return None
     this_year = datetime.now().year
     years = sorted(windows)
-    ranked = [y for y in years if y != this_year]
-    pal = [c for c in get_line_colors(len(ranked) + 6)
-           if np.linalg.norm(np.array(to_rgb(c)) - np.array(to_rgb(CURRENT_COLOR))) > 0.45][:max(1, len(ranked))]
-    color_of = {y: pal[i] for i, y in enumerate(ranked)}
-    color_of[this_year] = CURRENT_COLOR
+    hl = highlight if highlight in windows else this_year     # año destacado
+    ranked = [y for y in years if y != hl]
+    # Toda la paleta, sin los colores parecidos al del año en curso; si hay más años que colores, se repiten
+    pal = [c for c in get_line_colors(40)
+           if np.linalg.norm(np.array(to_rgb(c)) - np.array(to_rgb(CURRENT_COLOR))) > 0.45]
+    color_of = {y: pal[i % len(pal)] for i, y in enumerate(ranked)}
+    color_of[hl] = CURRENT_COLOR
 
     fig = plt.figure(figsize=(17, 9.5), facecolor=PAPER_COLOR)
     ax = fig.add_subplot(111, facecolor=BG_COLOR)
@@ -88,7 +91,7 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
     if show_mean:
         grid = np.arange(0, x_max + 1)
         full = [np.interp(grid, w[0], w[1], right=np.nan) for y, w in windows.items()
-                if y != this_year and w[0][-1] >= x_max * 0.9]
+                if y != this_year and y not in mean_exclude and w[0][-1] >= x_max * 0.9]
         if len(full) >= 2:
             M = np.vstack(full)
             ok = np.isfinite(M).all(axis=0)          # solo donde todos los años tienen dato
@@ -102,14 +105,14 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
 
     for y in years:
         x, r = windows[y]
-        is_cur = y == this_year
+        is_cur = y == hl
         ax.plot(x, r, color=color_of[y], linewidth=4.0 if is_cur else 1.9,
                 alpha=1.0 if is_cur else 0.85, zorder=8 if is_cur else 4)
         ends[y] = (x[-1], r[-1], color_of[y], f" {y} ({r[-1]:+.1f}%)")
 
     # Línea "hoy": cuánto llevaba cada año en el mismo punto de la ventana
     if x_today is not None and len(windows) > 1:
-        ax.axvline(x_today, color=CURRENT_COLOR, linestyle=(0, (3, 3)), linewidth=1.2, alpha=0.6, zorder=3)
+        ax.axvline(x_today, color=color_of[this_year], linestyle=(0, (3, 3)), linewidth=1.2, alpha=0.6, zorder=3)
         for y in years:
             if y == this_year:
                 continue
@@ -148,7 +151,7 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
     lx = x_max * 1.04
     texts = []
     for key, (ex, ey, col, lbl) in ends.items():
-        t = ax.text(lx, ey, lbl, color=col, fontsize=fs * (1.15 if key == this_year else 1.0),
+        t = ax.text(lx, ey, lbl, color=col, fontsize=fs * (1.15 if key == hl else 1.0),
                     fontweight='bold', va='center', ha='left', zorder=9,
                     bbox=dict(facecolor=BG_COLOR, alpha=0.9, edgecolor='none', pad=1))
         t.set_gid(key)
@@ -180,13 +183,14 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
 
 
 def run_seasonal(ticker, start="01-01", end="12-31", n_years=5, ticker2=None, factor=1.0,
-                 show_mean=True, years=None, output_path="seasonal_plot.png"):
+                 show_mean=True, years=None, output_path="seasonal_plot.png",
+                 highlight=None):
     """start/end: 'MM-DD' o 'DD/MM'. years: lista explícita de años; si no, los últimos n_years con datos."""
     ticker = ticker.strip().upper()
     sm_sd, em_ed = _parse_md(start, (1, 1)), _parse_md(end, (12, 31))
     this_year = datetime.now().year
     cand = sorted(years, reverse=True) if years else list(range(this_year, this_year - 40, -1))
-    first = min(cand) - 1
+    first = min(cand + ([highlight] if highlight else [])) - 1
     tks = [ticker] + ([ticker2.strip().upper()] if ticker2 else [])
     df = fetch_data(tks, f"{max(first, 1990)}-01-01")
     if df.empty or ticker not in df.columns:
@@ -207,7 +211,14 @@ def run_seasonal(ticker, start="01-01", end="12-31", n_years=5, ticker2=None, fa
             windows.update(w)
         if not years and len(windows) >= n_years:
             break
-    return plot_seasonal(series, name, sm_sd, em_ed, windows, show_mean=show_mean, output_path=output_path)
+    extra = ()
+    if highlight and highlight not in windows:      # se agrega al gráfico, sin alterar el promedio
+        w = seasonal_windows(series, sm_sd, em_ed, [highlight])
+        if w:
+            windows.update(w)
+            extra = (highlight,)
+    return plot_seasonal(series, name, sm_sd, em_ed, windows, show_mean=show_mean, output_path=output_path,
+                         highlight=highlight, mean_exclude=extra)
 
 
 if __name__ == "__main__":
@@ -220,7 +231,8 @@ if __name__ == "__main__":
     ap.add_argument('--n_years', type=int, default=5)
     ap.add_argument('--years', nargs='*', type=int, default=None)
     ap.add_argument('--no_mean', action='store_true')
+    ap.add_argument('--highlight', type=int, default=None)
     a = ap.parse_args()
-    p = run_seasonal(a.ticker, a.start, a.end, a.n_years, a.ticker2, a.factor, not a.no_mean, a.years)
+    p = run_seasonal(a.ticker, a.start, a.end, a.n_years, a.ticker2, a.factor, not a.no_mean, a.years, highlight=a.highlight)
     if p:
         print(os.path.abspath(p))
