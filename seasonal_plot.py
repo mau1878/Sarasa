@@ -66,7 +66,8 @@ def seasonal_windows(series, start_md, end_md, years):
 
 
 def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, output_path="seasonal_plot.png",
-                  highlight=None, mean_exclude=()):
+                  highlight=None, mean_exclude=(), ghost=False, n_outliers=0,
+                  ghost_alpha=0.22, ghost_halo=False):
     if not windows:
         return None
     this_year = datetime.now().year
@@ -88,7 +89,8 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
     ends = {}
 
     # Promedio de los años completos (no incluye el año en curso)
-    if show_mean:
+    mean_curve = None
+    if show_mean or ghost:
         grid = np.arange(0, x_max + 1)
         full = [np.interp(grid, w[0], w[1], right=np.nan) for y, w in windows.items()
                 if y != this_year and y not in mean_exclude and w[0][-1] >= x_max * 0.9]
@@ -97,24 +99,45 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
             ok = np.isfinite(M).all(axis=0)          # solo donde todos los años tienen dato
             n_ok = int(ok.sum()) if ok.all() else int(np.argmin(ok))
             if n_ok >= 2:
-                mean = M[:, :n_ok].mean(axis=0)
+                mean = mean_curve = M[:, :n_ok].mean(axis=0)
+            if n_ok >= 2 and show_mean:
                 ax.plot(grid[:n_ok], mean, color=MEAN_COLOR, linewidth=2.4, linestyle=(0, (5, 3)),
                         alpha=0.85, zorder=6)
                 ends["Prom."] = (grid[n_ok - 1], mean[-1], MEAN_COLOR,
                                  f" Promedio {len(full)} años ({mean[-1]:+.1f}%)")
 
+    # Modo fantasma: semidestaca los años que, en promedio, más se alejan de la curva media
+    semi = set()
+    if ghost and n_outliers > 0 and mean_curve is not None:
+        grid = np.arange(len(mean_curve))
+        dist = {}
+        for y, (x, r) in windows.items():
+            if y == hl:
+                continue
+            m = grid <= x[-1]                        # años incompletos: solo el tramo que tienen
+            if m.sum() >= 2:
+                dist[y] = np.abs(np.interp(grid[m], x, r) - mean_curve[m]).mean()
+        semi = set(sorted(dist, key=dist.get, reverse=True)[:n_outliers])
+
     for y in years:
         x, r = windows[y]
         is_cur = y == hl
-        ax.plot(x, r, color=color_of[y], linewidth=4.0 if is_cur else 1.9,
-                alpha=1.0 if is_cur else 0.85, zorder=8 if is_cur else 4)
+        if ghost and not is_cur and y not in semi:
+            if ghost_halo:                           # dos trazos anchos y tenues bajo la línea
+                for hw, ha_ in ((7.0, 0.18), (3.5, 0.30)):
+                    ax.plot(x, r, color='#b4b4e6', linewidth=hw, alpha=ghost_alpha * ha_,
+                            zorder=2.5, solid_capstyle='round')
+            ax.plot(x, r, color='#8a8aa0', linewidth=1.0, alpha=ghost_alpha, zorder=3)
+            continue                                 # sin etiqueta
+        lw, al, z = (4.0, 1.0, 8) if is_cur else ((2.0, 0.7, 5) if ghost else (1.9, 0.85, 4))
+        ax.plot(x, r, color=color_of[y], linewidth=lw, alpha=al, zorder=z)
         ends[y] = (x[-1], r[-1], color_of[y], f" {y} ({r[-1]:+.1f}%)")
 
     # Línea "hoy": cuánto llevaba cada año en el mismo punto de la ventana
     if x_today is not None and len(windows) > 1:
         ax.axvline(x_today, color=color_of[this_year], linestyle=(0, (3, 3)), linewidth=1.2, alpha=0.6, zorder=3)
         for y in years:
-            if y == this_year:
+            if y == this_year or y not in ends:
                 continue
             x, r = windows[y]
             if x[-1] >= x_today:
@@ -184,7 +207,8 @@ def plot_seasonal(series, name, start_md, end_md, windows, show_mean=True, outpu
 
 def run_seasonal(ticker, start="01-01", end="12-31", n_years=5, ticker2=None, factor=1.0,
                  show_mean=True, years=None, output_path="seasonal_plot.png",
-                 highlight=None):
+                 highlight=None, ghost=False, n_outliers=0,
+                 ghost_alpha=0.22, ghost_halo=False):
     """start/end: 'MM-DD' o 'DD/MM'. years: lista explícita de años; si no, los últimos n_years con datos."""
     ticker = ticker.strip().upper()
     sm_sd, em_ed = _parse_md(start, (1, 1)), _parse_md(end, (12, 31))
@@ -218,7 +242,8 @@ def run_seasonal(ticker, start="01-01", end="12-31", n_years=5, ticker2=None, fa
             windows.update(w)
             extra = (highlight,)
     return plot_seasonal(series, name, sm_sd, em_ed, windows, show_mean=show_mean, output_path=output_path,
-                         highlight=highlight, mean_exclude=extra)
+                         highlight=highlight, mean_exclude=extra, ghost=ghost, n_outliers=n_outliers,
+                         ghost_alpha=ghost_alpha, ghost_halo=ghost_halo)
 
 
 if __name__ == "__main__":
@@ -232,7 +257,12 @@ if __name__ == "__main__":
     ap.add_argument('--years', nargs='*', type=int, default=None)
     ap.add_argument('--no_mean', action='store_true')
     ap.add_argument('--highlight', type=int, default=None)
+    ap.add_argument('--ghost', action='store_true')
+    ap.add_argument('--n_outliers', type=int, default=0)
+    ap.add_argument('--ghost_alpha', type=float, default=0.22)
+    ap.add_argument('--ghost_halo', action='store_true')
     a = ap.parse_args()
-    p = run_seasonal(a.ticker, a.start, a.end, a.n_years, a.ticker2, a.factor, not a.no_mean, a.years, highlight=a.highlight)
+    p = run_seasonal(a.ticker, a.start, a.end, a.n_years, a.ticker2, a.factor, not a.no_mean, a.years, highlight=a.highlight, ghost=a.ghost, n_outliers=a.n_outliers,
+                     ghost_alpha=a.ghost_alpha, ghost_halo=a.ghost_halo)
     if p:
         print(os.path.abspath(p))

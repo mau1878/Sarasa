@@ -913,6 +913,13 @@ elif tool == "Comparación interanual":
     sc_hl_str = st.text_input("Año a destacar (opcional)", "",
                               help="Vacío: se destaca el año en curso. Si el año elegido no está entre los graficados, se agrega.")
     sc_mean = st.checkbox("Mostrar promedio de los años completos", True)
+    sc_ghost = st.checkbox("Atenuar los demás años (modo fantasma)", False)
+    sc_out, sc_alpha, sc_halo = 0, 0.22, False
+    if sc_ghost:
+        sc_alpha = st.slider("Intensidad de las líneas grises", 0.05, 0.80, 0.22, 0.01)
+        sc_halo = st.checkbox("Halo suave en las líneas grises", False)
+        sc_out = st.number_input("Años a semidestacar (los más alejados del promedio)", min_value=0, max_value=10,
+                                 value=2, step=1, help="Según la distancia media a la curva promedio en todo el período.")
     if st.button("Generar gráfico", key="sc_go"):
         try:
             yrs = [int(x) for x in sc_years_str.replace(";", ",").split(",") if x.strip()] or None
@@ -920,7 +927,9 @@ elif tool == "Comparación interanual":
             if sc_hl and not 1900 <= sc_hl <= 2100:
                 raise ValueError
             p = run_seasonal(sc_t1, sc_start, sc_end, int(sc_n),
-                             ticker2=sc_t2, factor=sc_factor, show_mean=sc_mean, years=yrs, highlight=sc_hl)
+                             ticker2=sc_t2, factor=sc_factor, show_mean=sc_mean, years=yrs, highlight=sc_hl,
+                             ghost=sc_ghost, n_outliers=int(sc_out),
+                             ghost_alpha=sc_alpha, ghost_halo=sc_halo)
         except ValueError:
             p = None
             st.warning("Revisá el formato de las fechas (DD/MM) y de los años.")
